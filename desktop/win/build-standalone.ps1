@@ -85,7 +85,9 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { throw "没找到 .NET Framework 编译器：$csc" }
 
 $exe = Join-Path $OutDir 'ChiyuConsole.exe'
-$icon = Join-Path $PSScriptRoot 'build\icon.ico'
+# 图标源文件放在 desktop\win\icon.ico（受版本管理），build\ 下的产物不入库
+$icon = Join-Path $PSScriptRoot 'icon.ico'
+if (-not (Test-Path $icon)) { $icon = Join-Path $PSScriptRoot 'build\icon.ico' }
 $cscArgs = @(
     '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
     "/out:$exe",
