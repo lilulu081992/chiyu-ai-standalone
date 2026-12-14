@@ -29,9 +29,18 @@ html.boot-pending .login-wrap{display:none}
 
 /* ===== 登录页 ===== */
 .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;
-  background:linear-gradient(150deg,#062b2a 0%,#0a5f5e 58%,#0e7a78 100%);padding:24px}
-.login-card{width:100%;max-width:400px;background:#fff;border-radius:16px;padding:36px 34px;
-  box-shadow:0 24px 60px rgba(6,32,33,.35)}
+  background:radial-gradient(1200px 700px at 18% 8%,#ffffff 0%,rgba(255,255,255,0) 55%),
+             radial-gradient(900px 620px at 92% 96%,rgba(15,139,131,.10) 0%,rgba(15,139,131,0) 60%),
+             linear-gradient(150deg,#f2f8f6 0%,#eaf4f1 100%);padding:24px;position:relative;overflow:hidden}
+/* 背景里两枚极淡的装饰圆，给纯白底色一点呼吸与层次，不喧宾夺主 */
+.login-wrap::before,.login-wrap::after{content:"";position:absolute;border-radius:50%;pointer-events:none}
+.login-wrap::before{width:440px;height:440px;right:-120px;top:-160px;
+  background:radial-gradient(circle,rgba(23,162,150,.09),transparent 70%)}
+.login-wrap::after{width:360px;height:360px;left:-140px;bottom:-180px;
+  background:radial-gradient(circle,rgba(174,138,79,.07),transparent 70%)}
+.login-card{width:100%;max-width:400px;background:#fff;border-radius:18px;padding:36px 34px;
+  box-shadow:0 1px 2px rgba(17,52,48,.04),0 30px 70px -30px rgba(17,52,48,.22);
+  position:relative;z-index:1;border:1px solid rgba(255,255,255,.9)}
 .login-brand{display:flex;align-items:center;gap:11px;margin-bottom:6px}
 .login-brand .brand-mark{width:38px;height:38px;background:var(--primary);border-radius:10px;
   display:flex;align-items:center;justify-content:center}
@@ -107,7 +116,7 @@ html.boot-pending .login-wrap{display:none}
 .fp-body input + .fp-label{margin-top:6px}
 .fp-tip{margin:0 0 12px;font-size:12px;line-height:1.6;color:var(--text-sub)}
 .fp-msg{display:none;margin:0 0 10px;font-size:12px;line-height:1.5;padding:8px 10px;border-radius:8px}
-.fp-msg.ok{display:block;background:#ecfdf5;color:#0f766e;border:1px solid #a7f3d0}
+.fp-msg.ok{display:block;background:#ecfdf5;color:#0a6b64;border:1px solid #a7f3d0}
 .fp-msg.err{display:block;background:#fef2f2;color:#dc2626;border:1px solid #fecaca}
 .fp-resend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-sub);margin-bottom:12px}
 .fp-resend-btn{border:0;background:none;color:var(--primary);font-size:12px;padding:0;cursor:pointer}
@@ -166,7 +175,7 @@ table.compact th,table.compact td{padding:9px 8px;font-size:12.5px}
 .module-chips{display:flex;flex-wrap:wrap;gap:8px}
 .module-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);
   background:#f8fafc;border-radius:99px;padding:6px 11px;font-size:12px;color:var(--text-sub)}
-.module-chip.on{border-color:#99f6e4;background:#f0fdfa;color:#0f766e;font-weight:500}
+.module-chip.on{border-color:#cfe4df;background:#e9f4f2;color:#0a6b64;font-weight:500}
 .module-chip.off{opacity:.62;text-decoration:line-through}
 .module-group{margin-bottom:14px}
 .module-group .group-title{font-size:12px;color:var(--text-sub);margin-bottom:7px}
@@ -197,12 +206,12 @@ table.compact th,table.compact td{padding:9px 8px;font-size:12.5px}
 .section-title:first-child{margin-top:0}
 
 /* ===== 初始密码展示 ===== */
-.cred-box{background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;padding:16px;margin-top:4px}
+.cred-box{background:#e9f4f2;border:1px solid #cfe4df;border-radius:10px;padding:16px;margin-top:4px}
 .cred-box .row{display:flex;align-items:center;gap:10px;margin-bottom:9px}
 .cred-box .row:last-child{margin-bottom:0}
-.cred-box .k{font-size:12px;color:#0f766e;width:64px;flex-shrink:0}
+.cred-box .k{font-size:12px;color:#0a6b64;width:64px;flex-shrink:0}
 .cred-box .v{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:16px;
-  font-weight:600;letter-spacing:.6px;color:#0f766e;flex:1;word-break:break-all}
+  font-weight:600;letter-spacing:.6px;color:#0a6b64;flex:1;word-break:break-all}
 .cred-warn{background:#fffbeb;border:1px solid #fde68a;color:#b45309;border-radius:9px;
   padding:10px 12px;font-size:12.5px;margin-top:12px;line-height:1.6}
 
@@ -267,7 +276,8 @@ body.nav-open{overflow:hidden}
   .sidebar.open{transform:translateX(0)}
   .nav-toggle{display:inline-flex}
   .nav-only-mobile{display:block;width:100%;text-align:left;margin-top:8px;padding:6px 0}
-  .sidebar .link-btn{color:rgba(255,255,255,.7);font-size:13px}
+  .sidebar .link-btn{color:var(--text-sub);font-size:13px}
+  .sidebar .link-btn:hover{color:var(--primary)}
   .main{margin-left:0;width:100%}
   .content{padding:16px 14px 30px}
 
@@ -368,8 +378,8 @@ body.nav-open{overflow:hidden}
 .tut-path code{background:#fff;border:1px solid var(--border);border-radius:5px;padding:1px 6px;font-size:11.5px}
 .tut-ol{margin:0;padding-left:18px;font-size:13px;line-height:1.9;color:var(--text)}
 .tut-ol li{margin-bottom:2px}
-.tut-expect{background:#f0fdfa;border:1px solid #99f6e4;border-radius:9px;padding:12px 14px;
-  font-size:12.5px;color:#0f766e;line-height:1.7}
+.tut-expect{background:#e9f4f2;border:1px solid #cfe4df;border-radius:9px;padding:12px 14px;
+  font-size:12.5px;color:#0a6b64;line-height:1.7}
 .tut-tip{background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:12px 14px;
   font-size:12.5px;color:#b45309;line-height:1.7;margin-bottom:16px}
 .tut-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:20px;padding-top:16px;
@@ -491,7 +501,7 @@ body.nav-open{overflow:hidden}
 .ai-head .close{background:none;border:none;font-size:20px;line-height:1;color:var(--text-sub);
   cursor:pointer;padding:0 4px}
 .ai-hints{padding:14px 20px 0;display:flex;flex-wrap:wrap;gap:7px}
-.ai-hint{background:#f0fdfa;border:1px solid #99f6e4;color:#0f766e;border-radius:16px;
+.ai-hint{background:#e9f4f2;border:1px solid #cfe4df;color:#0a6b64;border-radius:16px;
   padding:5px 11px;font-size:12px;cursor:pointer;white-space:nowrap}
 .ai-hint:hover{background:#ccfbf1}
 .ai-chat{flex:1;overflow-y:auto;padding:16px 20px}
@@ -767,40 +777,39 @@ input.dt-ph::-webkit-calendar-picker-indicator{opacity:.55}
 
 /* ---------- 侧边栏 ---------- */
 .sidebar{
-  background:linear-gradient(180deg,#0a302f 0%,#082827 100%);
-  border-right:1px solid rgba(255,255,255,.06);
+  background:var(--sidebar);
+  border-right:1px solid var(--border);
 }
 .brand{padding:22px 22px 18px}
-.brand-mark{box-shadow:0 6px 16px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.18)}
-.brand-name{font-weight:600;letter-spacing:.6px}
-.brand-sub{font-size:10.5px;letter-spacing:2px;color:rgba(255,255,255,.42)}
+.brand-mark{box-shadow:0 6px 16px -6px rgba(15,139,131,.6)}
+.brand-name{font-weight:600;letter-spacing:.4px;color:var(--text)}
+.brand-sub{font-size:10.5px;letter-spacing:2px;color:var(--text-mute)}
 .nav{padding:14px 12px}
 .nav-group-head{
-  font-size:12px;font-weight:500;letter-spacing:.14em;
-  color:rgba(255,255,255,.42);padding:16px 12px 8px;text-transform:none;
+  font-size:12px;font-weight:600;letter-spacing:.1em;
+  color:var(--text-mute);padding:16px 12px 8px;text-transform:none;
 }
-.nav-group-head:hover{color:rgba(255,255,255,.78)}
+.nav-group-head:hover{color:var(--text)}
 .nav-group-body .nav-item{padding-left:22px}
 .nav-item{
   position:relative;height:40px;padding:0 12px;border-radius:9px;
-  font-size:13.5px;font-weight:400;color:rgba(255,255,255,.72);
+  font-size:13.5px;font-weight:400;color:var(--text-sub);
   gap:10px;margin-bottom:2px;transition:background .16s,color .16s;
 }
-.nav-item:hover{background:rgba(255,255,255,.07);color:#fff}
+.nav-item:hover{background:var(--sidebar-hover);color:var(--primary)}
 .nav-item.active{
-  background:rgba(255,255,255,.13);color:#fff;font-weight:500;
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
+  background:var(--primary-light);color:var(--primary);font-weight:600;
 }
 /* 当前位置靠左侧薄荷条 + 加亮底色，双线索，不只用颜色 */
 .nav-item.active::before{
   content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;
-  border-radius:0 3px 3px 0;background:var(--accent);
+  border-radius:0 3px 3px 0;background:var(--primary);
 }
-.nav-icon{opacity:.78;stroke-width:1.9}
+.nav-icon{opacity:.8;stroke-width:1.9}
 .nav-item.active .nav-icon{opacity:1}
-.nav-badge{background:rgba(255,255,255,.14);font-size:10px;letter-spacing:.2px}
-.sidebar-footer{padding:14px 18px;font-size:11.5px;color:rgba(255,255,255,.42)}
-.sidebar-footer strong{font-size:12.5px;font-weight:500}
+.nav-badge{background:var(--primary-light);color:var(--primary);font-size:10px;letter-spacing:.2px;font-weight:600}
+.sidebar-footer{padding:14px 18px;font-size:11.5px;color:var(--text-mute)}
+.sidebar-footer strong{font-size:12.5px;font-weight:600;color:var(--text)}
 
 /* ---------- 顶栏 ---------- */
 .topbar{

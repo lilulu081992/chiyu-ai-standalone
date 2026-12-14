@@ -5,18 +5,20 @@
    ============================================================================= */
 
 :root {
-  --bg:        #f5f8f7;
+  /* Clinic White · 洁净白主调：口腔医疗以洁净、专业、可信赖为核心，
+     牙科青绿只作克制点缀。与同项目其余页面保持同一套色板。 */
+  --bg:        #f7faf9;
   --surface:   #ffffff;
-  --ink:       #10201d;
-  --ink-2:     #33443f;
-  --muted:     #6b7c77;
-  --brand:     #0f766e;
-  --brand-2:   #0d5f58;
-  --brand-soft:#e4f2ef;
-  --line:      #e2eae7;
-  --line-2:    #eef3f1;
-  --radius:    16px;
-  --shadow:    0 1px 2px rgba(16, 32, 29, .04), 0 8px 24px -16px rgba(16, 32, 29, .18);
+  --ink:       #162a28;
+  --ink-2:     #405956;
+  --muted:     #6b807c;
+  --brand:     #0d8079;
+  --brand-2:   #0a6b64;
+  --brand-soft:#e9f4f2;
+  --line:      #e3eeeb;
+  --line-2:    #f0f6f4;
+  --radius:    18px;
+  --shadow:    0 1px 2px rgba(17, 52, 48, .035), 0 10px 30px -16px rgba(17, 52, 48, .14);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -43,7 +45,7 @@ p { margin: 0; }
 a { color: var(--brand); }
 img { display: block; }
 
-::selection { background: rgba(36, 199, 176, .22); }
+::selection { background: rgba(23, 162, 150, .2); }
 
 :focus-visible {
   outline: 2px solid var(--brand);
@@ -87,7 +89,7 @@ img { display: block; }
 
 .brand img {
   border-radius: 9px;
-  box-shadow: 0 2px 8px -4px rgba(15, 118, 110, .6);
+  box-shadow: 0 2px 8px -4px rgba(15, 139, 131, .55);
 }
 
 .brand-t strong {
@@ -261,7 +263,7 @@ img { display: block; }
 }
 
 .card:hover {
-  border-color: #c9e2dd;
+  border-color: rgba(15, 139, 131, .4);
   transform: translateY(-2px);
   box-shadow: var(--shadow);
 }
@@ -469,7 +471,7 @@ a.cc-value:hover { color: var(--brand-2); }
 
 .donate-link:hover {
   transform: translateY(-3px);
-  border-color: #c9e2dd;
+  border-color: rgba(15, 139, 131, .4);
   box-shadow: var(--shadow);
 }
 
@@ -541,7 +543,7 @@ a.cc-value:hover { color: var(--brand-2); }
 
 .ft-meta a:hover { color: var(--brand); border-bottom-color: var(--brand); }
 
-.sep { margin: 0 7px; color: #c3d0cc; }
+.sep { margin: 0 7px; color: #d4e4df; }
 
 /* ------------------------------------------------------------------ 响应式 */
 @media (max-width: 940px) {
