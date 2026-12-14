@@ -30,6 +30,9 @@ logs/
 release/*.zip
 release/*.tar.gz
 
+# Windows 客户端编译中间产物（成品在 release/）
+desktop/win/build/
+
 # ---------- IDE / 系统 ----------
 .idea/
 *.iml

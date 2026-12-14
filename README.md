@@ -178,10 +178,14 @@ chiyu-ai-standalone/
 
 | 平台 | 形态 | 获取方式 |
 |---|---|---|
-| Windows | 安装包 `ChiyuConsole-Setup-1.0.0.exe` | `cd desktop && npm ci && npm run dist:win`，或从 CI 的 Artifacts 下载 |
+| Windows | 安装包 `ChiyuConsole-Setup-1.0.0.exe`（890KB 单文件） | **已随仓库提供**：见 [release/](release/)，或从 Release 页下载 |
 | macOS | `ChiyuConsole-1.0.0-mac-{x64,arm64}.dmg` | **必须在 macOS 上**：`bash desktop/build-mac.sh`，或从 CI 下载 |
 | Android | `chiyu-mobile-debug.apk` | `bash mobile/build-apk.sh`（需 Android SDK），或从 CI 下载 |
 | 任意 | 免安装启动器 | `desktop/launcher/win`、`desktop/launcher/mac` 里的脚本，双击即用 |
+
+Windows 客户端不是 Electron，而是用 .NET Framework 4.8 + 系统 WebView2 运行时写的原生程序（源码在 `desktop/win/`）。好处是只有 890KB、启动快、不捆绑 100MB 的浏览器内核；代价是依赖 Win10 1903+ 自带的 WebView2 运行时（Win11 与装了新版 Edge 的机器都有，缺失时程序会给出下载链接）。
+
+安装包做了什么：解压到 `%LOCALAPPDATA%\ChiyuConsole\app`，创建桌面与开始菜单快捷方式，卸载时只删程序不动服务器数据，并保留你填过的服务器地址。
 
 三点说明：
 

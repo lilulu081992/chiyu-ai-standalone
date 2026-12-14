@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  根聚合 POM —— 唯一作用是让 IDE 从仓库根目录就能识别整个后端。
+
+  IDEA / Eclipse 打开 chiyu-ai-standalone 根目录时，会因为这个文件
+  自动导入 backend 下的三个 Maven 模块（chiyu-core / chiyu-admin / chiyu-patient）。
+
+  命令行也依然可以照旧：
+    cd backend && mvn -pl chiyu-admin -am package -DskipTests
+  或者从根目录：
+    mvn -pl backend/chiyu-admin -am package -DskipTests
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.chiyu</groupId>
+    <artifactId>chiyu-ai-standalone</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+    <name>chiyu-ai-standalone</name>
+    <description>齿语 AI 口腔门诊管理系统 · 单机部署版</description>
+
+    <modules>
+        <module>backend</module>
+    </modules>
+</project>
