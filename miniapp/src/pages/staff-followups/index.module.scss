@@ -1,0 +1,126 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding: $spacing-lg $page-padding $spacing-xl;
+  background: $color-bg-page;
+}
+
+.filterRow {
+  display: flex;
+  margin-bottom: $spacing-md;
+}
+
+.filterItem {
+  flex: 1;
+  height: $button-height-sm;
+  margin-right: $spacing-sm;
+  border-radius: $radius-button;
+  border: 2rpx solid $color-border;
+  background: $color-bg-card;
+  @include flex-center;
+
+  &:last-child {
+    margin-right: 0;
+  }
+}
+
+.filterItemActive {
+  border-color: $color-primary-dark;
+  background: $color-primary-dark;
+}
+
+.filterText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  white-space: nowrap;
+}
+
+.filterTextActive {
+  color: $color-text-white;
+}
+
+.loading {
+  padding: 80rpx 0;
+  @include flex-center;
+}
+
+.loadingText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.list {
+  margin-top: 0;
+}
+
+.card {
+  padding: $spacing-lg;
+  margin-bottom: $spacing-md;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.patient {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.statusTag {
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+  padding: 2rpx 12rpx;
+  border-radius: $radius-xs;
+  font-size: $font-size-xs;
+}
+
+.statusPending {
+  color: $color-warning;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.statusDone {
+  color: $color-success;
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.statusMuted {
+  color: $color-text-tertiary;
+  background: $color-divider;
+}
+
+.phone {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.infoRow {
+  display: flex;
+  margin-top: $spacing-xs;
+}
+
+.infoLabel {
+  width: 120rpx;
+  flex-shrink: 0;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.infoValue {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+  line-height: $line-height-normal;
+}

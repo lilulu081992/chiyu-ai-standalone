@@ -1,0 +1,38 @@
+# ---------- 构建产物 ----------
+target/
+*.class
+*.jar
+!**/.mvn/wrapper/maven-wrapper.jar
+dist/
+build/
+node_modules/
+
+# ---------- 环境变量与密钥（绝对不要提交）----------
+.env
+.env.local
+.env.production
+*.pem
+*.key
+*.jks
+*.p12
+*.keystore
+
+# ---------- 业务数据 ----------
+uploads/
+backups/
+logs/
+*.log
+*.sql.gz
+*.dump
+
+# ---------- 安装包 ----------
+release/*.zip
+release/*.tar.gz
+
+# ---------- IDE / 系统 ----------
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini

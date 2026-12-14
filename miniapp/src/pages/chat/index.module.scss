@@ -1,0 +1,207 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: $color-bg-page;
+}
+
+.transferBar {
+  padding: $spacing-sm $page-padding;
+  background: #fff7e6;
+}
+
+.transferText {
+  font-size: $font-size-xs;
+  color: $color-warning;
+}
+
+.messages {
+  flex: 1;
+  min-height: 0;
+  padding: 0 $page-padding;
+}
+
+.spacer {
+  height: $spacing-lg;
+}
+
+.msgRow {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: $spacing-lg;
+}
+
+.msgRowUser {
+  flex-direction: row-reverse;
+}
+
+.botAvatar {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: $radius-round;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: $spacing-sm;
+}
+
+.botAvatarText {
+  font-size: $font-size-sm;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+}
+
+.bubble {
+  max-width: 520rpx;
+  padding: $spacing-md;
+  border-radius: $radius-lg;
+}
+
+.bubbleBot {
+  background: $color-bg-card;
+  border-top-left-radius: $radius-xs;
+  box-shadow: $shadow-card;
+}
+
+.bubbleUser {
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  border-top-right-radius: $radius-xs;
+}
+
+.bubbleText {
+  font-size: $font-size-md;
+  color: $color-text-primary;
+  line-height: $line-height-normal;
+  word-break: break-all;
+}
+
+.bubbleTextUser {
+  color: $color-text-white;
+}
+
+.quickWrap {
+  display: flex;
+  flex-wrap: wrap;
+  margin: $spacing-sm 0 $spacing-lg;
+}
+
+.quickChip {
+  height: 64rpx;
+  padding: 0 24rpx;
+  margin: 0 $spacing-sm $spacing-sm 0;
+  border-radius: $radius-button;
+  background: $color-bg-card;
+  border: 2rpx solid $color-border;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.quickText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  white-space: nowrap;
+}
+
+.anchor {
+  height: $spacing-sm;
+}
+
+.bookingCard {
+  display: flex;
+  align-items: center;
+  padding: $spacing-md;
+  margin-bottom: $spacing-lg;
+  border-radius: $radius-lg;
+  background: linear-gradient(140deg, #eafaf8 0%, #ffffff 100%);
+  border: 2rpx solid $color-primary-soft;
+  box-shadow: $shadow-card;
+}
+
+.bookingIcon {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: $radius-sm;
+  background: $color-primary-dark;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: $spacing-sm;
+}
+
+.bookingIconText {
+  font-size: $font-size-sm;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+}
+
+.bookingInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bookingTitle {
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.bookingDesc {
+  margin-top: 2rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.bookingArrow {
+  font-size: 40rpx;
+  color: $color-text-disabled;
+  line-height: 1;
+}
+
+.inputBar {
+  display: flex;
+  align-items: center;
+  padding: $spacing-sm $page-padding calc(#{$spacing-sm} + env(safe-area-inset-bottom));
+  background: $color-bg-card;
+  box-shadow: $shadow-float;
+}
+
+.input {
+  flex: 1;
+  height: $button-height-md;
+  padding: 0 $spacing-md;
+  border-radius: $radius-button;
+  background: $color-bg-page;
+  font-size: $font-size-md;
+  color: $color-text-primary;
+}
+
+.sendButton {
+  flex-shrink: 0;
+  height: $button-height-md;
+  padding: 0 40rpx;
+  margin-left: $spacing-sm;
+  border-radius: $radius-button;
+  background: $color-primary-dark;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sendDisabled {
+  opacity: 0.45;
+}
+
+.sendText {
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+  color: $color-text-white;
+  white-space: nowrap;
+}

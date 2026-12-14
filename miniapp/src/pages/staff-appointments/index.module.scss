@@ -1,0 +1,174 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding: $spacing-lg $page-padding $spacing-xl;
+  background: $color-bg-page;
+}
+
+.dateScroll {
+  width: 100%;
+  @include scroll-x-container;
+}
+
+.dateRow {
+  padding: 4rpx 0;
+  white-space: nowrap;
+}
+
+.dateItem {
+  @include scroll-x-item(auto);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 120rpx;
+  height: 128rpx;
+  margin-right: $spacing-sm;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  border: 2rpx solid transparent;
+  box-shadow: $shadow-card;
+  white-space: normal;
+}
+
+.dateItemActive {
+  background: $color-primary-dark;
+  border-color: $color-primary;
+}
+
+.dateWeek {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.dateDay {
+  margin-top: 6rpx;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.dateTextActive {
+  color: $color-text-white;
+}
+
+.summaryRow {
+  margin: $spacing-lg 0 $spacing-sm;
+}
+
+.summaryText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.loading {
+  padding: 80rpx 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loadingText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.list {
+  margin-top: $spacing-sm;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  padding: $spacing-lg;
+  margin-bottom: $spacing-md;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.timeBox {
+  width: 128rpx;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.time {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-bold;
+  color: $color-primary-dark;
+}
+
+.doctor {
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  color: $color-text-tertiary;
+}
+
+.info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.patient {
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.phone {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.service {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-primary-dark;
+  @include text-ellipsis;
+}
+
+.status {
+  margin-top: 8rpx;
+  align-self: flex-start;
+  font-size: $font-size-xs;
+  color: $color-success;
+  background: rgba(16, 185, 129, 0.12);
+  border-radius: $radius-xs;
+  padding: 2rpx 12rpx;
+}
+
+.statusMuted {
+  margin-top: 8rpx;
+  align-self: flex-start;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  background: $color-divider;
+  border-radius: $radius-xs;
+  padding: 2rpx 12rpx;
+}
+
+.cancelButton {
+  flex-shrink: 0;
+  height: $button-height-sm;
+  padding: 0 28rpx;
+  margin-left: $spacing-md;
+  border-radius: $radius-button;
+  border: 2rpx solid $color-border;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cancelText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  white-space: nowrap;
+}

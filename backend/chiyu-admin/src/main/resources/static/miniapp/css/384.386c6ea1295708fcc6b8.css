@@ -1,0 +1,349 @@
+.index-module__page___Pfd6G {
+  min-height: 100vh;
+  background: #f2f7f7;
+}
+
+.index-module__header___ztRHy {
+  padding: 1.28rem 0.85333rem 2.34667rem;
+  background: -webkit-linear-gradient(300deg, #0b7c7b 0%, #0ea5a4 100%);
+  background: linear-gradient(150deg, #0b7c7b 0%, #0ea5a4 100%);
+  border-bottom-left-radius: 1.06667rem;
+  border-bottom-right-radius: 1.06667rem;
+}
+
+.index-module__storeName___sMfdQ {
+  display: block;
+  font-size: 1.06667rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.index-module__userLine___J_bpT {
+  display: block;
+  margin-top: 0.21333rem;
+  font-size: 0.64rem;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.index-module__body___rgHfs {
+  padding: 0 32rpx 48rpx;
+  margin-top: -56rpx;
+}
+
+.index-module__transferCard___x_BQG {
+  display: -webkit-flex;
+  display: -ms-flexbox;
+  display: flex;
+  -webkit-align-items: center;
+      -ms-flex-align: center;
+          align-items: center;
+  padding: 0.85333rem;
+  border-radius: 0.42667rem;
+  background: #ffffff;
+  -webkit-box-shadow: 0 0.05333rem 0.32rem rgba(0, 0, 0, 0.08);
+          box-shadow: 0 0.05333rem 0.32rem rgba(0, 0, 0, 0.08);
+}
+
+.index-module__transferInfo___KRr7i {
+  -webkit-flex: 1;
+      -ms-flex: 1;
+          flex: 1;
+  min-width: 0;
+  margin-right: 0.64rem;
+}
+
+.index-module__transferTitle___qxzd_ {
+  font-size: 0.85333rem;
+  font-weight: 600;
+  color: #152523;
+}
+
+.index-module__transferDesc___w5hun {
+  display: block;
+  margin-top: 0.16rem;
+  font-size: 0.58667rem;
+  color: #8aa39f;
+  line-height: 1.5;
+}
+
+.index-module__statsRow___HAhfF {
+  display: -webkit-flex;
+  display: -ms-flexbox;
+  display: flex;
+  margin-top: 0.85333rem;
+}
+
+.index-module__statCard___jIaEZ {
+  -webkit-flex: 1;
+      -ms-flex: 1;
+          flex: 1;
+  display: -webkit-flex;
+  display: -ms-flexbox;
+  display: flex;
+  -webkit-flex-direction: column;
+      -ms-flex-direction: column;
+          flex-direction: column;
+  -webkit-align-items: center;
+      -ms-flex-align: center;
+          align-items: center;
+  padding: 0.85333rem 0;
+  border-radius: 0.42667rem;
+  background: #ffffff;
+  -webkit-box-shadow: 0 0.05333rem 0.32rem rgba(0, 0, 0, 0.08);
+          box-shadow: 0 0.05333rem 0.32rem rgba(0, 0, 0, 0.08);
+}
+.index-module__statCard___jIaEZ:not(:last-child) {
+  margin-right: 0.64rem;
+}
+
+.index-module__statValue___FtYUE {
+  font-size: 1.17333rem;
+  font-weight: 700;
+  color: #0b7c7b;
+}
+
+.index-module__statLabel___aNQII {
+  margin-top: 0.16rem;
+  font-size: 0.58667rem;
+  color: #8aa39f;
+}
+
+.index-module__sectionHead___iOeMu {
+  display: -webkit-flex;
+  display: -ms-flexbox;
+  display: flex;
+  -webkit-align-items: center;
+      -ms-flex-align: center;
+          align-items: center;
+  -webkit-justify-content: space-between;
+      -ms-flex-pack: justify;
+          justify-content: space-between;
+  margin: 1.28rem 0 0.64rem;
+}
+
+.index-module__sectionTitle___XthKW {
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: #152523;
+}
+
+.index-module__sectionExtra___uKfr4 {
+  font-size: 0.64rem;
+  color: #0b7c7b;
+}
+
+.index-module__listCard___ODxJu {
+  padding: 0.42667rem 0.85333rem;
+  border-radius: 0.42667rem;
+  background: #ffffff;
+  -webkit-box-shadow: 0 0.05333rem 0.32rem rgba(0, 0, 0, 0.08);
+          box-shadow: 0 0.05333rem 0.32rem rgba(0, 0, 0, 0.08);
+}
+
+.index-module__emptyText___YJZ3q {
+  display: block;
+  padding: 1.28rem 0;
+  text-align: center;
+  font-size: 0.64rem;
+  color: #8aa39f;
+}
+
+.index-module__appointmentRow___dnVc4 {
+  display: -webkit-flex;
+  display: -ms-flexbox;
+  display: flex;
+  -webkit-align-items: center;
+      -ms-flex-align: center;
+          align-items: center;
+  padding: 0.64rem 0;
+  border-bottom: 0.05333rem solid #eef4f4;
+}
+.index-module__appointmentRow___dnVc4:last-child {
+  border-bottom: none;
+}
+
+.index-module__appointmentTime___ikU38 {
+  width: 2.66667rem;
+  -webkit-flex-shrink: 0;
+      -ms-flex-negative: 0;
+          flex-shrink: 0;
+  font-size: 0.74667rem;
+  font-weight: 600;
+  color: #0b7c7b;
+}
+
+.index-module__appointmentInfo___PkjiE {
+  -webkit-flex: 1;
+      -ms-flex: 1;
+          flex: 1;
+  min-width: 0;
+  display: -webkit-flex;
+  display: -ms-flexbox;
+  display: flex;
+  -webkit-flex-direction: column;
+      -ms-flex-direction: column;
+          flex-direction: column;
+}
+
+.index-module__patient___wsFWG {
+  font-size: 0.74667rem;
+  color: #152523;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.index-module__phone___gZlkC {
+  margin-top: 0.10667rem;
+  font-size: 0.58667rem;
+  color: #8aa39f;
+}
+
+.index-module__service___BbQ92 {
+  margin-top: 0.10667rem;
+  font-size: 0.58667rem;
+  color: #0b7c7b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.index-module__status___gwOQ8 {
+  -webkit-flex-shrink: 0;
+      -ms-flex-negative: 0;
+          flex-shrink: 0;
+  margin-left: 0.42667rem;
+  font-size: 0.58667rem;
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.12);
+  border-radius: 0.10667rem;
+  padding: 0.05333rem 0.32rem;
+}
+
+.index-module__queueRow___fx2ZN {
+  display: -webkit-flex;
+  display: -ms-flexbox;
+  display: flex;
+  -webkit-align-items: center;
+      -ms-flex-align: center;
+          align-items: center;
+  padding: 0.64rem 0;
+  border-bottom: 0.05333rem solid #eef4f4;
+}
+.index-module__queueRow___fx2ZN:last-child {
+  border-bottom: none;
+}
+
+.index-module__queueTime___y4knv {
+  width: 2.66667rem;
+  -webkit-flex-shrink: 0;
+      -ms-flex-negative: 0;
+          flex-shrink: 0;
+  font-size: 0.74667rem;
+  font-weight: 600;
+  color: #0b7c7b;
+}
+
+.index-module__queueInfo___u_cif {
+  -webkit-flex: 1;
+      -ms-flex: 1;
+          flex: 1;
+  min-width: 0;
+  display: -webkit-flex;
+  display: -ms-flexbox;
+  display: flex;
+  -webkit-flex-direction: column;
+      -ms-flex-direction: column;
+          flex-direction: column;
+}
+
+.index-module__queuePatient___N88lS {
+  font-size: 0.74667rem;
+  color: #152523;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.index-module__queueMeta___SQaDf {
+  margin-top: 0.10667rem;
+  font-size: 0.58667rem;
+  color: #8aa39f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.index-module__queueStatus___Ewquq {
+  -webkit-flex-shrink: 0;
+      -ms-flex-negative: 0;
+          flex-shrink: 0;
+  margin-left: 0.42667rem;
+  padding: 0.05333rem 0.32rem;
+  border-radius: 0.10667rem;
+  font-size: 0.58667rem;
+}
+
+.index-module__queueStatusWaiting___NBAEU {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.index-module__queueStatusTreating___ymVyf {
+  color: #0b7c7b;
+  background: #e6f7f6;
+}
+
+.index-module__queueStatusMuted___oUUhi {
+  color: #8aa39f;
+  background: #eef4f4;
+}
+
+.index-module__menu___bH9A6 {
+  margin-top: 0.85333rem;
+  border-radius: 0.42667rem;
+  background: #ffffff;
+  -webkit-box-shadow: 0 0.05333rem 0.32rem rgba(0, 0, 0, 0.08);
+          box-shadow: 0 0.05333rem 0.32rem rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+
+.index-module__menuItem___HgeBo {
+  display: -webkit-flex;
+  display: -ms-flexbox;
+  display: flex;
+  -webkit-align-items: center;
+      -ms-flex-align: center;
+          align-items: center;
+  height: 2.77333rem;
+  padding: 0 0.85333rem;
+  border-bottom: 0.05333rem solid #eef4f4;
+}
+.index-module__menuItem___HgeBo:last-child {
+  border-bottom: none;
+}
+.index-module__menuItem___HgeBo:active {
+  background: #eaf3f2;
+}
+
+.index-module__menuText___xojot {
+  -webkit-flex: 1;
+      -ms-flex: 1;
+          flex: 1;
+  font-size: 0.74667rem;
+  color: #152523;
+}
+
+.index-module__menuTextDanger___ZLGHj {
+  -webkit-flex: 1;
+      -ms-flex: 1;
+          flex: 1;
+  font-size: 0.74667rem;
+  color: #ef4444;
+}
+
+.index-module__menuArrow___J0j9E {
+  font-size: 0.96rem;
+  color: #b9cbc8;
+  line-height: 1;
+}

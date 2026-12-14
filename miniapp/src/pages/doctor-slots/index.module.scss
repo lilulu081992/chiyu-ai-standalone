@@ -1,0 +1,232 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding: 0 $page-padding 200rpx;
+  background: $color-bg-page;
+}
+
+.doctorCard {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-lg;
+  padding: $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.avatar {
+  width: 112rpx;
+  height: 112rpx;
+  border-radius: $radius-round;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: $spacing-md;
+}
+
+.initial {
+  font-size: 44rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+}
+
+.doctorInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.nameRow {
+  display: flex;
+  align-items: center;
+}
+
+.name {
+  font-size: $font-size-xl;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  margin-right: $spacing-sm;
+}
+
+.title {
+  font-size: $font-size-xs;
+  color: $color-tag-text;
+  background: $color-tag-bg;
+  border-radius: $radius-xs;
+  padding: 2rpx 10rpx;
+  white-space: nowrap;
+}
+
+.specialty {
+  margin-top: 8rpx;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  @include text-ellipsis;
+}
+
+.schedule {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.dateScroll {
+  width: 100%;
+  @include scroll-x-container;
+}
+
+.dateRow {
+  padding: 4rpx 0;
+  white-space: nowrap;
+}
+
+.dateItem {
+  @include scroll-x-item(auto);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 132rpx;
+  height: 140rpx;
+  margin-right: $spacing-sm;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  border: 2rpx solid transparent;
+  box-shadow: $shadow-card;
+  white-space: normal;
+}
+
+.dateItemActive {
+  background: $color-primary-dark;
+  border-color: $color-primary;
+}
+
+.dateWeek {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.dateDay {
+  margin-top: 8rpx;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.dateTextActive {
+  color: $color-text-white;
+}
+
+.loading {
+  padding: 64rpx 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loadingText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.slotGrid {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.slot {
+  width: 158rpx;
+  height: 80rpx;
+  margin: 0 $spacing-sm $spacing-sm 0;
+  border-radius: $radius-md;
+  background: $color-bg-card;
+  border: 2rpx solid $color-border;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.9;
+  }
+}
+
+.slotActive {
+  background: $color-primary-soft;
+  border-color: $color-primary;
+}
+
+.slotText {
+  font-size: $font-size-md;
+  color: $color-text-secondary;
+}
+
+.slotTextActive {
+  color: $color-primary-dark;
+  font-weight: $font-weight-semibold;
+}
+
+.bottomBar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  padding: $spacing-md $page-padding calc(#{$spacing-md} + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: $shadow-float;
+}
+
+.summary {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.summaryLabel {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.summaryValue {
+  margin-top: 4rpx;
+  font-size: $font-size-sm;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.nextButton {
+  flex-shrink: 0;
+  height: $button-height-lg;
+  padding: 0 64rpx;
+  margin-left: $spacing-md;
+  border-radius: $radius-button;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.9;
+  }
+}
+
+.nextButtonDisabled {
+  opacity: 0.45;
+}
+
+.nextButtonText {
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+  color: $color-text-white;
+  white-space: nowrap;
+}

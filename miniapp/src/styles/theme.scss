@@ -1,0 +1,51 @@
+// ============================================
+// 品牌颜色令牌（齿语口腔 · 诊疗青）
+// ------------------------------------------------------------
+// 为什么改掉原来的 #0ea5a4：那个值偏荧光，屏幕上一大片会显得"廉价"，
+// 也不像医疗机构。这里压深到 #0E7A78、饱和度降一档，底色从冷灰换成极浅青灰，
+// 整屏呈现"干净、安静、可信赖"的门诊氛围，而不是电商促销感。
+// 辅助色用低调砂金，只出现在"专家/口碑/会员"这类需要区分身份的地方。
+// 本文件是颜色令牌的唯一来源，由 variables.scss 转发给所有页面。
+// ============================================
+
+// 品牌主色（深青，医疗信任感）
+$color-primary: #0e7a78;
+$color-primary-light: #33a8a3;
+$color-primary-dark: #0a5f5e;
+$color-primary-soft: #eaf5f3; // 主色的极浅底：标签底、选中态
+$color-primary-ghost: #f4faf9; // 近乎白的青灰：大区块分隔
+
+// 辅助色（砂金，仅用于身份标识与高光，不做大面积填充）
+$color-accent: #bd8a3c;
+$color-accent-soft: #fbf4e8;
+
+// 功能色：都往"柔和"推一档，避免刺眼纯红纯黄出现在病历与收费里
+$color-success: #128e6b;
+$color-success-soft: #e8f6f0;
+$color-warning: #c1811d;
+$color-warning-soft: #fdf4e4;
+$color-error: #cf4b45;
+$color-error-soft: #fdeeed;
+$color-info: #3d7fa6;
+
+// 背景色
+$color-bg-page: #f5f9f8; // 极浅青灰：比纯白有温度，比灰更干净
+$color-bg-card: #ffffff;
+$color-bg-hover: #f0f7f6;
+$color-bg-header: #0a5f5e;
+
+// 文本色：主文字带一点青，纯黑压在青底上会显脏
+$color-text-primary: #13211f;
+$color-text-secondary: #4c625f;
+$color-text-tertiary: #5f7672; // AA：白底 4.9:1，辅助文字也要能看清
+$color-text-disabled: #a8bab7;
+$color-text-white: #ffffff;
+
+// 边框色：比背景深一档的青灰，1rpx 就能看清又不抢视线
+$color-border: #e3edea;
+$color-divider: #eff5f3;
+
+// 业务色
+$color-price: #e2603f; // 珊瑚橙：比纯红温和，用于金额与优惠
+$color-tag-bg: #eaf5f3;
+$color-tag-text: #0a5f5e;

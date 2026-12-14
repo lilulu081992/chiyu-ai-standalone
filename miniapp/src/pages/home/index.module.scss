@@ -1,0 +1,918 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  background: $color-bg-page;
+  padding-bottom: $spacing-xl;
+}
+
+.header {
+  position: relative;
+  overflow: hidden;
+  padding: 48rpx $page-padding 64rpx;
+  background: linear-gradient(150deg, $color-primary-dark 0%, $color-primary 55%, $color-primary-light 100%);
+  border-bottom-left-radius: 40rpx;
+  border-bottom-right-radius: 40rpx;
+}
+
+.hello {
+  font-size: $font-size-sm;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.brand {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 52rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+  letter-spacing: 2rpx;
+}
+
+.slogan {
+  display: block;
+  margin-top: 12rpx;
+  font-size: $font-size-sm;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.headerOrb {
+  position: absolute;
+  right: -80rpx;
+  top: -60rpx;
+  width: 280rpx;
+  height: 280rpx;
+  border-radius: $radius-round;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.body {
+  padding: 0 $page-padding;
+  margin-top: -36rpx;
+}
+
+.storeScroll {
+  width: 100%;
+  @include scroll-x-container;
+}
+
+.storeRow {
+  padding: 4rpx 0;
+  white-space: nowrap;
+}
+
+.storeChip {
+  @include scroll-x-item(auto);
+  display: inline-flex;
+  align-items: center;
+  height: 72rpx;
+  padding: 0 32rpx;
+  margin-right: $spacing-md;
+  border-radius: $radius-button;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.storeChipActive {
+  background: $color-primary-dark;
+}
+
+.storeChipText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  white-space: nowrap;
+}
+
+.storeChipActive .storeChipText {
+  color: $color-text-white;
+  font-weight: $font-weight-medium;
+}
+
+.defaultCard {
+  margin-top: $spacing-lg;
+  padding: $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.defaultTitle {
+  display: block;
+  font-size: $font-size-xl;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.defaultDesc {
+  display: block;
+  margin-top: $spacing-sm;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  line-height: $line-height-loose;
+}
+
+.defaultStoreList {
+  margin-top: $spacing-md;
+}
+
+.defaultStoreItem {
+  display: flex;
+  align-items: center;
+  padding: $spacing-md 0;
+  border-top: 2rpx solid $color-divider;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.75;
+  }
+}
+
+.defaultStoreInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.defaultStoreName {
+  display: block;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.defaultStoreText {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.defaultStoreAction {
+  flex-shrink: 0;
+  min-width: 96rpx;
+  height: $button-height-sm;
+  margin-left: $spacing-md;
+  border-radius: $radius-button;
+  background: $color-primary;
+  color: $color-text-white;
+  font-size: $font-size-sm;
+  text-align: center;
+  line-height: $button-height-sm;
+  white-space: nowrap;
+}
+
+.quickRow {
+  display: flex;
+  margin-top: $spacing-lg;
+}
+
+.quickCard,
+.quickCardAlt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: $spacing-lg $spacing-md;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.92;
+    transform: scale(0.99);
+  }
+}
+
+.quickCard {
+  margin-right: $spacing-md;
+}
+
+.quickCardAlt {
+  background: linear-gradient(140deg, #eafaf8 0%, #ffffff 100%);
+}
+
+.quickIcon,
+.quickIconAlt {
+  width: 76rpx;
+  height: 76rpx;
+  border-radius: $radius-md;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: $spacing-sm;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+}
+
+.quickIconAlt {
+  background: $color-primary-soft;
+}
+
+.quickIconText {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+}
+
+.quickIconTextAlt {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-bold;
+  color: $color-primary-dark;
+}
+
+.quickInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.quickTitle {
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.quickDesc {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.marketingCard {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-lg;
+  padding: $spacing-lg;
+  border-radius: $radius-lg;
+  background: linear-gradient(135deg, #fff4e8 0%, #fffaf3 55%, #ffffff 100%);
+  box-shadow: $shadow-card;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.92;
+    transform: scale(0.99);
+  }
+}
+
+.marketingMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.marketingTag {
+  display: inline-block;
+  padding: 4rpx 16rpx;
+  border-radius: $radius-button;
+  background: #ffe4c7;
+  font-size: $font-size-xs;
+  color: #b45a12;
+}
+
+.marketingTitle {
+  display: block;
+  margin-top: $spacing-sm;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.marketingDesc {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.marketingCta {
+  flex-shrink: 0;
+  height: $button-height-sm;
+  margin-left: $spacing-md;
+  padding: 0 $spacing-md;
+  border-radius: $radius-button;
+  background: linear-gradient(135deg, #f59e0b 0%, #f97316 100%);
+  @include flex-center;
+}
+
+.marketingCtaText {
+  font-size: $font-size-xs;
+  font-weight: $font-weight-semibold;
+  color: $color-text-white;
+  white-space: nowrap;
+}
+
+.marketingRow {
+  display: flex;
+  margin-top: $spacing-sm;
+}
+
+.marketingMini {
+  flex: 1;
+  min-width: 0;
+  padding: $spacing-md $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+  transition: all $transition-base;
+
+  &:first-child {
+    margin-right: $spacing-sm;
+  }
+
+  &:active {
+    opacity: 0.92;
+  }
+}
+
+.marketingMiniTitle {
+  display: block;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  color: $color-text-primary;
+}
+
+.marketingMiniDesc {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.loading {
+  padding: 64rpx 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loadingText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.serviceGrid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.serviceCard {
+  width: 334rpx;
+  margin-bottom: $spacing-md;
+  padding: $spacing-md;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.92;
+  }
+}
+
+.serviceHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.serviceName {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.serviceTag {
+  flex-shrink: 0;
+  margin-left: $spacing-xs;
+  font-size: 20rpx;
+  color: $color-tag-text;
+  background: $color-tag-bg;
+  border-radius: $radius-xs;
+  padding: 2rpx 10rpx;
+  white-space: nowrap;
+}
+
+.servicePrice {
+  display: block;
+  margin-top: $spacing-sm;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-price;
+}
+
+.storeCard {
+  padding: $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.storeName {
+  display: block;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  margin-bottom: $spacing-md;
+}
+
+.infoRow {
+  display: flex;
+  margin-bottom: $spacing-sm;
+}
+
+.infoLabel {
+  width: 88rpx;
+  flex-shrink: 0;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.infoValue {
+  flex: 1;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  line-height: $line-height-normal;
+}
+
+.phoneRow {
+  margin-top: $spacing-md;
+  padding-top: $spacing-md;
+  border-top: 2rpx solid $color-divider;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.phoneLabel {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.phoneValue {
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-primary-dark;
+}
+
+// ============================================================
+// 视觉改版（诊疗青）：把首页从"信息堆叠"收成"门诊门厅"
+// 手法：品牌区立身份 + 两个动作卡做主角 + 门店/项目/医生各自成块，
+// 块与块之间靠留白与卡片层次分开，不再靠满屏分隔线。
+// ============================================================
+
+.header {
+  padding: 40rpx $page-padding 88rpx;
+  background: linear-gradient(160deg, $color-primary-dark 0%, $color-primary 62%, #12827f 100%);
+  border-bottom-left-radius: $radius-xl;
+  border-bottom-right-radius: $radius-xl;
+  box-shadow: 0 12rpx 32rpx rgba(10, 95, 94, 0.16);
+}
+
+.headerTop {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.brandMark {
+  width: 64rpx;
+  height: 64rpx;
+  flex-shrink: 0;
+  border-radius: 20rpx;
+  background-color: rgba(255, 255, 255, 0.16);
+  border: 1rpx solid rgba(255, 255, 255, 0.22);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 38rpx 38rpx;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4.2c-2.1 0-2.9-.9-4.9-.9-1.7 0-3 1.5-3 3.9 0 2 .6 3.3 1.1 5.1.4 1.5.5 3.4.9 5.3.3 1.4.7 2.6 1.6 2.6.9 0 1.2-1.1 1.5-2.6.3-1.4.5-3 1.8-3s1.5 1.6 1.8 3c.3 1.5.6 2.6 1.5 2.6.9 0 1.3-1.2 1.6-2.6.4-1.9.5-3.8.9-5.3.5-1.8 1.1-3.1 1.1-5.1 0-2.4-1.3-3.9-3-3.9-2 0-2.8.9-4.9.9z'/%3E%3C/svg%3E");
+}
+
+.brandTooth {
+  display: none;
+}
+
+.brandText {
+  display: flex;
+  flex-direction: column;
+}
+
+.brandName {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-white;
+  letter-spacing: $tracking-title;
+  line-height: 1.3;
+}
+
+.brandSub {
+  font-size: $font-size-xs;
+  color: rgba(255, 255, 255, 0.66);
+  letter-spacing: 1rpx;
+  line-height: 1.4;
+}
+
+.hello {
+  margin-left: auto;
+  max-width: 40%;
+  font-size: $font-size-xs;
+  color: rgba(255, 255, 255, 0.78);
+  @include text-ellipsis;
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-top: 32rpx;
+}
+
+.brand {
+  font-size: $font-size-display;
+  font-weight: $font-weight-bold;
+  letter-spacing: $tracking-brand;
+  line-height: 1.25;
+}
+
+.openBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 4rpx 16rpx;
+  border-radius: $radius-round;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1rpx solid rgba(255, 255, 255, 0.2);
+}
+
+.openDot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: $radius-round;
+  background: $color-primary-soft;
+}
+
+.openText {
+  font-size: $font-size-xs;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.slogan {
+  margin-top: 10rpx;
+  font-size: $font-size-sm;
+  line-height: $line-height-normal;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+// 极浅弧线：给深色头部一点"呼吸"，不抢内容
+.headerArc {
+  position: absolute;
+  left: -20%;
+  bottom: -180rpx;
+  width: 140%;
+  height: 300rpx;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.body {
+  margin-top: -56rpx;
+}
+
+.storeChip {
+  padding: 12rpx 26rpx;
+  border-radius: $radius-round;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1rpx solid $color-border;
+  box-shadow: $shadow-card;
+}
+
+.storeChipActive {
+  background: $color-primary;
+  border-color: $color-primary;
+  box-shadow: 0 6rpx 18rpx rgba(14, 122, 120, 0.24);
+}
+
+.storeChipText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.storeChipActive .storeChipText {
+  color: $color-text-white;
+  font-weight: $font-weight-medium;
+}
+
+.quickRow {
+  margin-top: $spacing-lg;
+  gap: $spacing-md;
+}
+
+.quickCard,
+.quickCardAlt {
+  @include card-surface($radius-lg);
+  padding: 26rpx 22rpx;
+  gap: 18rpx;
+}
+
+.quickCardAlt {
+  background: $color-primary-ghost;
+}
+
+.quickIcon,
+.quickIconAlt {
+  width: 76rpx;
+  height: 76rpx;
+  flex-shrink: 0;
+  border-radius: 22rpx;
+  background-color: $color-primary-soft;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 40rpx 40rpx;
+}
+
+.quickIconCalendar {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7a78' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.2' y='5.2' width='17.6' height='15.6' rx='3.4'/%3E%3Cpath d='M8 3.2v4M16 3.2v4M3.2 10.4h17.6'/%3E%3C/svg%3E");
+}
+
+.quickIconChat {
+  background-color: $color-accent-soft;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bd8a3c' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.6 11.6a8.2 8.2 0 0 1-8.8 8.2 9.6 9.6 0 0 1-3.9-.8L3.4 20.6l1.9-4.5a8.2 8.2 0 0 1 6.5-12.7 8.2 8.2 0 0 1 8.8 8.2z'/%3E%3C/svg%3E");
+}
+
+.quickTitle {
+  font-size: 30rpx;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  line-height: 1.35;
+}
+
+.quickDesc {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.defaultCard {
+  @include card-surface($radius-lg);
+  padding: 30rpx 28rpx 8rpx;
+  margin-top: $spacing-lg;
+}
+
+.defaultTitle {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  letter-spacing: $tracking-title;
+}
+
+.defaultDesc {
+  margin-top: 10rpx;
+  font-size: $font-size-sm;
+  line-height: $line-height-normal;
+  color: $color-text-secondary;
+}
+
+.defaultStoreItem {
+  padding: 26rpx 0;
+  align-items: center;
+  border-top: 1rpx solid $color-divider;
+}
+
+.defaultStoreName {
+  font-size: 30rpx;
+  font-weight: $font-weight-medium;
+  color: $color-text-primary;
+}
+
+.defaultStoreText {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  line-height: $line-height-normal;
+  color: $color-text-tertiary;
+}
+
+.defaultStoreAction {
+  flex-shrink: 0;
+  padding: 8rpx 24rpx;
+  border: 1rpx solid $color-primary;
+  border-radius: $radius-round;
+  font-size: $font-size-xs;
+  color: $color-primary;
+}
+
+.serviceGrid {
+  gap: $spacing-md;
+}
+
+.serviceCard {
+  @include card-surface($radius-md);
+  padding: 26rpx 24rpx;
+}
+
+.serviceName {
+  font-size: 28rpx;
+  font-weight: $font-weight-medium;
+}
+
+.serviceTag {
+  padding: 2rpx 12rpx;
+  border-radius: $radius-xs;
+  background: $color-primary-soft;
+  color: $color-tag-text;
+  font-size: 20rpx;
+}
+
+.servicePrice {
+  margin-top: 14rpx;
+  font-size: 30rpx;
+  font-weight: $font-weight-semibold;
+  color: $color-price;
+}
+
+.storeCard {
+  @include card-surface($radius-lg);
+  padding: 30rpx 28rpx;
+}
+
+.storeName {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  letter-spacing: $tracking-title;
+  padding-bottom: 20rpx;
+  border-bottom: 1rpx solid $color-divider;
+}
+
+.infoRow {
+  padding: 16rpx 0;
+}
+
+.infoLabel {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.infoValue {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  line-height: $line-height-normal;
+}
+
+.phoneRow {
+  margin-top: 18rpx;
+  padding: 22rpx 24rpx;
+  border: 1rpx solid $color-primary-soft;
+  border-radius: $radius-md;
+  background: $color-primary-ghost;
+}
+
+.phoneValue {
+  font-size: 30rpx;
+  letter-spacing: 0.6rpx;
+}
+
+.marketingCard {
+  margin-top: $spacing-lg;
+  padding: 28rpx 26rpx;
+  border-radius: $radius-lg;
+  border: 1rpx solid rgba(189, 138, 60, 0.22);
+  background: $color-accent-soft;
+  box-shadow: $shadow-card;
+}
+
+.marketingTag {
+  background: rgba(189, 138, 60, 0.14);
+  color: #8a5f14;
+  border-radius: $radius-xs;
+  padding: 2rpx 12rpx;
+  font-size: 20rpx;
+}
+
+.marketingTitle {
+  margin-top: 10rpx;
+  font-size: 30rpx;
+  font-weight: $font-weight-semibold;
+  color: #5f4212;
+}
+
+.marketingDesc {
+  margin-top: 6rpx;
+  font-size: $font-size-xs;
+  color: #8a6a34;
+  line-height: $line-height-normal;
+}
+
+.marketingCta {
+  background: $color-accent;
+  border-radius: $radius-round;
+  padding: 12rpx 24rpx;
+  box-shadow: 0 6rpx 16rpx rgba(189, 138, 60, 0.24);
+}
+
+.marketingCtaText {
+  font-size: $font-size-xs;
+  color: $color-text-white;
+  font-weight: $font-weight-medium;
+}
+
+.marketingRow {
+  margin-top: $spacing-md;
+  gap: $spacing-md;
+}
+
+.marketingMini {
+  @include card-surface($radius-md);
+  padding: 24rpx;
+}
+
+.marketingMiniTitle {
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+}
+
+.marketingMiniDesc {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+
+// 修：原规则是实心主色底 + 白字，改版只改文字颜色会让两者同色、字看不见
+.defaultStoreAction {
+  background: $color-primary-ghost;
+  border: 1rpx solid $color-primary;
+  color: $color-primary-dark;
+  font-weight: $font-weight-medium;
+}
+
+// 咨询卡用主色浅底而不是近白色，让两个入口在视觉上等重
+.quickCardAlt {
+  background: $color-primary-soft;
+  border-color: rgba(14, 122, 120, 0.14);
+}
+
+.brandName {
+  font-size: 30rpx;
+  letter-spacing: 1rpx;
+}
+
+// ============================================================
+// 门店列表入口：「进入」不再做成描边胶囊
+// ------------------------------------------------------------
+// 原来是一个主色描边 + 主色文字的小胶囊，问题有三个：
+// 1) 整行本来就绑了 onClick，胶囊让"可点范围"看起来只有那一小块；
+// 2) 描边胶囊的形态更像"标签/筛选项"，不像进入动作；
+// 3) 贴到卡片右边缘，和左边三行文字挤在一起，视觉上很局促。
+// 改成"文字 + 指向右的细箭头"，整行给按下反馈，既轻又不丢可发现性。
+// ============================================================
+
+.defaultStoreItem {
+  /* 左侧内缩 12rpx 让按下底色的圆角有呼吸，右侧不内缩：
+     箭头要和卡片的右内边距对齐，贴太边会显得局促 */
+  padding: 26rpx 0 26rpx 12rpx;
+  margin-left: -12rpx;
+  border-radius: $radius-sm;
+  border-top: 1rpx solid $color-divider;
+  transition: background $transition-fast;
+
+  &:active {
+    background: $color-primary-ghost;
+    opacity: 1;
+  }
+}
+
+.defaultStoreAction {
+  flex-shrink: 0;
+  min-width: 0;
+  height: auto;
+  margin-left: $spacing-md;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: $color-primary;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+/* 指向右的细箭头：两条边旋转 45°，比字符 '›' 的粗细更可控 */
+.defaultStoreAction::after {
+  content: '';
+  width: 10rpx;
+  height: 10rpx;
+  border-right: 2rpx solid currentColor;
+  border-bottom: 2rpx solid currentColor;
+  transform: rotate(-45deg);
+  opacity: 0.75;
+}

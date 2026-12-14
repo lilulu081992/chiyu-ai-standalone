@@ -1,0 +1,521 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  background: $color-bg-page;
+  padding-bottom: $spacing-xl;
+}
+
+.loading {
+  padding: 120rpx 0;
+  @include flex-center;
+}
+
+.loadingText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.errorBox {
+  margin: 96rpx $page-padding 0;
+  padding: $spacing-xl $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+  @include flex-center;
+  flex-direction: column;
+}
+
+.errorText {
+  font-size: $font-size-md;
+  color: $color-text-secondary;
+  text-align: center;
+  line-height: $line-height-normal;
+}
+
+.retryButton {
+  margin-top: $spacing-lg;
+  height: $button-height-md;
+  padding: 0 $spacing-xl;
+  border-radius: $radius-button;
+  background: $color-primary;
+  @include flex-center;
+}
+
+.retryText {
+  font-size: $font-size-md;
+  color: $color-text-white;
+}
+
+.hero {
+  position: relative;
+  overflow: hidden;
+  padding: 48rpx $page-padding 96rpx;
+  background: linear-gradient(150deg, #0b7c7b 0%, #0ea5a4 58%, #2dd4bf 100%);
+  border-bottom-left-radius: 40rpx;
+  border-bottom-right-radius: 40rpx;
+}
+
+.heroOrb {
+  position: absolute;
+  right: -90rpx;
+  top: -70rpx;
+  width: 320rpx;
+  height: 320rpx;
+  border-radius: $radius-round;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.entryBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 44rpx;
+  padding: 0 20rpx;
+  border-radius: $radius-button;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.entryBadgeText {
+  font-size: $font-size-xs;
+  color: $color-text-white;
+}
+
+.heroTitle {
+  display: block;
+  margin-top: $spacing-md;
+  font-size: 48rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+  letter-spacing: 2rpx;
+}
+
+.heroSubtitle {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: $font-size-sm;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.rewardBox {
+  display: flex;
+  align-items: baseline;
+  margin-top: $spacing-lg;
+  padding: $spacing-md $spacing-lg;
+  border-radius: $radius-lg;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.rewardValue {
+  font-size: 64rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+  line-height: $line-height-tight;
+}
+
+.rewardUnit {
+  margin-left: 6rpx;
+  font-size: $font-size-md;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.rewardName {
+  margin-left: auto;
+  font-size: $font-size-sm;
+  color: rgba(255, 255, 255, 0.92);
+  @include text-ellipsis;
+}
+
+.body {
+  margin-top: -64rpx;
+  padding: 0 $page-padding;
+}
+
+.card,
+.formCard,
+.successCard,
+.storeCard {
+  padding: $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+  margin-bottom: $spacing-md;
+}
+
+.cardTitle {
+  display: block;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  margin-bottom: $spacing-sm;
+}
+
+.desc {
+  display: block;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  line-height: $line-height-loose;
+}
+
+.ruleRow {
+  display: flex;
+  margin-top: $spacing-sm;
+}
+
+.ruleLabel {
+  width: 120rpx;
+  flex-shrink: 0;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.ruleValue {
+  flex: 1;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  line-height: $line-height-normal;
+}
+
+.progressHead {
+  display: flex;
+  justify-content: space-between;
+  margin-top: $spacing-lg;
+}
+
+.progressText {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.progressTrack {
+  width: 100%;
+  height: 12rpx;
+  margin-top: $spacing-xs;
+  border-radius: $radius-round;
+  background: $color-primary-soft;
+  overflow: hidden;
+}
+
+.progressBar {
+  height: 100%;
+  border-radius: $radius-round;
+  background: linear-gradient(90deg, $color-primary 0%, $color-primary-light 100%);
+}
+
+.formTitle {
+  display: block;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  margin-bottom: $spacing-md;
+}
+
+.field {
+  margin-bottom: $spacing-md;
+}
+
+.label {
+  display: block;
+  margin-bottom: $spacing-xs;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.input {
+  width: 100%;
+  height: 88rpx;
+  padding: 0 $spacing-md;
+  box-sizing: border-box;
+  border-radius: $radius-md;
+  background: $color-bg-page;
+  font-size: $font-size-md;
+  color: $color-text-primary;
+}
+
+.phoneHint {
+  display: block;
+  margin-top: -$spacing-xs;
+  margin-bottom: $spacing-md;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.consentRow {
+  display: flex;
+  align-items: flex-start;
+  margin: $spacing-sm 0 $spacing-lg;
+}
+
+.checkbox {
+  width: 36rpx;
+  height: 36rpx;
+  flex-shrink: 0;
+  margin-top: 4rpx;
+  border: 2rpx solid $color-border;
+  border-radius: $radius-xs;
+  @include flex-center;
+}
+
+.checkboxChecked {
+  border-color: $color-primary;
+  background: $color-primary;
+}
+
+.checkmark {
+  font-size: 22rpx;
+  color: $color-text-white;
+  line-height: 1;
+}
+
+.consentText {
+  flex: 1;
+  margin-left: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  line-height: $line-height-normal;
+}
+
+.submitButton {
+  @include button-reset;
+  width: 100%;
+  height: 88rpx;
+  border: none;
+  border-radius: $radius-button;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  color: $color-text-white;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  white-space: nowrap;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.99);
+  }
+}
+
+.submitButtonDisabled {
+  background: $color-text-disabled;
+  opacity: 0.8;
+}
+
+.formNote {
+  display: block;
+  margin-top: $spacing-sm;
+  text-align: center;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.successCard {
+  border: 2rpx solid $color-primary-soft;
+  background: linear-gradient(180deg, #f2fcfb 0%, #ffffff 70%);
+}
+
+.successTop {
+  display: flex;
+  align-items: center;
+}
+
+.successIcon {
+  width: 72rpx;
+  height: 72rpx;
+  flex-shrink: 0;
+  border-radius: $radius-round;
+  background: $color-primary;
+  @include flex-center;
+}
+
+.successIconText {
+  font-size: $font-size-lg;
+  color: $color-text-white;
+}
+
+.successInfo {
+  flex: 1;
+  min-width: 0;
+  margin-left: $spacing-md;
+}
+
+.successTitle {
+  display: block;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.successDesc {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.codeBox {
+  margin-top: $spacing-lg;
+  padding: $spacing-md $spacing-lg;
+  border: 2rpx dashed $color-primary;
+  border-radius: $radius-md;
+  background: $color-primary-soft;
+  @include flex-center;
+  flex-direction: column;
+}
+
+.codeLabel {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.codeValue {
+  margin-top: 6rpx;
+  font-size: 40rpx;
+  font-weight: $font-weight-bold;
+  letter-spacing: 4rpx;
+  color: $color-primary-dark;
+}
+
+.rewardSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: $spacing-md;
+}
+
+.rewardSummaryName {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.rewardSummaryValue {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-price;
+}
+
+.actionRow {
+  display: flex;
+  margin-top: $spacing-lg;
+}
+
+.actionButton {
+  flex: 1;
+  min-width: 0;
+  height: $button-height-md;
+  margin-right: $spacing-sm;
+  border: 2rpx solid $color-border;
+  border-radius: $radius-button;
+  background: $color-bg-card;
+  @include flex-center;
+
+  &:last-child {
+    margin-right: 0;
+  }
+}
+
+.actionButtonPrimary {
+  border-color: $color-primary;
+  background: $color-primary;
+}
+
+.actionButtonText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  white-space: nowrap;
+}
+
+.actionButtonTextPrimary {
+  font-size: $font-size-sm;
+  color: $color-text-white;
+  white-space: nowrap;
+}
+
+.storeRow {
+  display: flex;
+  margin-top: $spacing-sm;
+}
+
+.storeLabel {
+  width: 88rpx;
+  flex-shrink: 0;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.storeValue {
+  flex: 1;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  line-height: $line-height-normal;
+}
+
+.storeActions {
+  display: flex;
+  margin-top: $spacing-md;
+}
+
+.storeButton {
+  height: $button-height-sm;
+  margin-right: $spacing-sm;
+  padding: 0 $spacing-md;
+  border-radius: $radius-button;
+  background: $color-primary-soft;
+  @include flex-center;
+}
+
+.storeButtonText {
+  font-size: $font-size-xs;
+  color: $color-primary-dark;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-lg;
+}
+
+.shareButton {
+  @include button-reset;
+  flex: 1;
+  min-width: 0;
+  height: $button-height-md;
+  margin-right: $spacing-sm;
+  border: none;
+  border-radius: $radius-button;
+  background: $color-primary-dark;
+  color: $color-text-white;
+  font-size: $font-size-sm;
+  white-space: nowrap;
+
+  &:active {
+    opacity: 0.9;
+  }
+}
+
+.shareText {
+  font-size: $font-size-sm;
+  color: $color-text-white;
+  white-space: nowrap;
+}
+
+.recordsLink {
+  flex: 1;
+  min-width: 0;
+  height: $button-height-md;
+  border: 2rpx solid $color-border;
+  border-radius: $radius-button;
+  background: $color-bg-card;
+  @include flex-center;
+}
+
+.recordsText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  white-space: nowrap;
+}
+
+.footerNote {
+  display: block;
+  margin-top: $spacing-md;
+  text-align: center;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}

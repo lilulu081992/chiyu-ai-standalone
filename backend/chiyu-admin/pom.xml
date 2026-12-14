@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.chiyu</groupId>
+        <artifactId>chiyu-ai-backend</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>chiyu-admin</artifactId>
+    <name>chiyu-admin</name>
+    <description>管理端应用：运营后台、员工工作台、AI 电话/语音接入与计费</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.chiyu</groupId>
+            <artifactId>chiyu-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- 语音网关以 WebSocket 推送通话音频：这是来电进入 AI 的唯一入口 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-websocket</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+
+            <!-- 把项目根目录的 frontend/ 复制到 Spring Boot 自动托管的 classpath:/static/
+                 这样访问 /console.html 直接开管理端，和后端共用 8080 端口 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <version>3.3.1</version>
+                <executions>
+                    <execution>
+                        <id>copy-frontend</id>
+                        <phase>resources</phase>
+                        <goals><goal>copy-resources</goal></goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/static</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../../frontend</directory>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -1,0 +1,408 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding: 0 $page-padding $spacing-xl;
+  background: $color-bg-page;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  padding: $spacing-xl 0 $spacing-lg;
+}
+
+.avatar {
+  width: 128rpx;
+  height: 128rpx;
+  border-radius: $radius-round;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 6rpx 18rpx rgba(14, 165, 164, 0.28);
+}
+
+.avatarText {
+  font-size: 48rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+}
+
+.profile {
+  flex: 1;
+  min-width: 0;
+  margin-left: $spacing-lg;
+  display: flex;
+  flex-direction: column;
+}
+
+.nickname {
+  font-size: $font-size-xxl;
+  font-weight: $font-weight-bold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.phone {
+  margin-top: $spacing-xs;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+/* 账号旁积分：点击进入变动明细 */
+.pointsBox {
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+  padding: $spacing-sm $spacing-md;
+  border-radius: $radius-md;
+  background: $color-primary-soft;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 128rpx;
+}
+
+.pointsValue {
+  font-size: $font-size-xl;
+  font-weight: $font-weight-bold;
+  color: $color-primary-dark;
+  line-height: $line-height-tight;
+}
+
+.pointsLabel {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-primary-dark;
+  opacity: 0.8;
+}
+
+.bindCard {
+  padding: $spacing-lg;
+  margin-bottom: $spacing-lg;
+  border-radius: $radius-lg;
+  background: linear-gradient(140deg, #eafaf8 0%, #ffffff 100%);
+  box-shadow: $shadow-card;
+}
+
+.bindTitle {
+  display: block;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.bindDesc {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.bindRow {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-md;
+}
+
+.wechatButton {
+  margin-top: $spacing-md;
+  height: $button-height-md;
+  line-height: $button-height-md;
+  border-radius: $radius-button;
+  background: $color-primary-dark;
+  color: $color-text-white;
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+
+  &::after {
+    border: none;
+  }
+}
+
+.orText {
+  display: block;
+  margin-top: $spacing-md;
+  text-align: center;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.bindInput {
+  flex: 1;
+  height: $button-height-md;
+  padding: 0 $spacing-md;
+  border-radius: $radius-button;
+  background: $color-bg-card;
+  border: 2rpx solid $color-border;
+  font-size: $font-size-md;
+  color: $color-text-primary;
+}
+
+.bindButton {
+  flex-shrink: 0;
+  height: $button-height-md;
+  min-width: 168rpx;
+  margin-left: $spacing-sm;
+  padding: 0 $spacing-lg;
+  border-radius: $radius-button;
+  background: $color-primary-dark;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bindButtonDisabled {
+  opacity: 0.6;
+}
+
+.bindButtonText {
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  color: $color-text-white;
+  white-space: nowrap;
+}
+
+.menu {
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+  overflow: hidden;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  height: 108rpx;
+  padding: 0 $spacing-lg;
+  border-bottom: 2rpx solid $color-divider;
+  transition: background $transition-fast;
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  &:active {
+    background: $color-bg-hover;
+  }
+}
+
+.menuIcon {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: $radius-sm;
+  background: $color-primary-soft;
+  color: $color-primary-dark;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: $spacing-md;
+}
+
+.menuText {
+  flex: 1;
+  font-size: $font-size-md;
+  color: $color-text-primary;
+}
+
+.menuValue {
+  max-width: 260rpx;
+  margin-right: $spacing-xs;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.menuArrow {
+  font-size: 36rpx;
+  color: $color-text-disabled;
+  line-height: 1;
+}
+
+.version {
+  display: block;
+  margin-top: $spacing-xl;
+  text-align: center;
+  font-size: $font-size-xs;
+  color: $color-text-disabled;
+}
+
+// ============================================================
+// 视觉改版：个人中心是"患者自己的档案页"，
+// 用一张身份卡 + 一张功能清单，避免菜单式九宫格的工具感。
+// ============================================================
+
+.header {
+  padding: 56rpx 4rpx 36rpx;
+}
+
+.avatar {
+  width: 116rpx;
+  height: 116rpx;
+  border-radius: 36rpx;
+  background: $color-primary;
+  box-shadow:
+    0 0 0 6rpx $color-primary-soft,
+    0 10rpx 24rpx rgba(14, 122, 120, 0.2);
+}
+
+.avatarText {
+  font-size: 44rpx;
+  letter-spacing: 1rpx;
+}
+
+.profile {
+  margin-left: 28rpx;
+}
+
+.nickname {
+  font-size: $font-size-xl;
+  font-weight: $font-weight-semibold;
+  letter-spacing: $tracking-title;
+}
+
+.phone {
+  margin-top: 8rpx;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+  letter-spacing: 0.4rpx;
+}
+
+.pointsBox {
+  padding: 16rpx 22rpx;
+  border-radius: $radius-md;
+  background: $color-primary-ghost;
+  border: 1rpx solid $color-primary-soft;
+  min-width: 132rpx;
+}
+
+.pointsValue {
+  font-size: $font-size-xl;
+  font-variant-numeric: tabular-nums;
+}
+
+.pointsLabel {
+  margin-top: 2rpx;
+  font-size: $font-size-xs;
+}
+
+.bindCard {
+  @include card-surface($radius-lg);
+  padding: 30rpx 28rpx;
+  margin-bottom: 28rpx;
+  background: $color-bg-card;
+}
+
+.bindTitle {
+  font-size: $font-size-lg;
+  letter-spacing: $tracking-title;
+}
+
+.bindDesc {
+  margin-top: 8rpx;
+  line-height: $line-height-normal;
+}
+
+.wechatButton {
+  height: 84rpx;
+  line-height: 84rpx;
+  background: $color-primary;
+  font-weight: $font-weight-semibold;
+  box-shadow: 0 8rpx 20rpx rgba(14, 122, 120, 0.22);
+}
+
+.bindInput {
+  height: 84rpx;
+  border: 1rpx solid $color-border;
+  border-radius: $radius-md;
+  background: $color-bg-page;
+}
+
+.bindButton {
+  height: 84rpx;
+  border-radius: $radius-md;
+  background: $color-primary;
+}
+
+.menu {
+  @include card-surface($radius-lg);
+  padding: 8rpx 0;
+}
+
+.menuItem {
+  height: 104rpx;
+  padding: 0 28rpx;
+  border-bottom: 1rpx solid $color-divider;
+}
+
+.menuIcon {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 18rpx;
+  margin-right: 22rpx;
+  flex-shrink: 0;
+  background-color: $color-primary-soft;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 34rpx 34rpx;
+  font-size: 0;
+  color: transparent;
+}
+
+.menuIconBooking {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7a78' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.2' y='5.2' width='17.6' height='15.6' rx='3.4'/%3E%3Cpath d='M8 3.2v4M16 3.2v4M3.2 10.4h17.6'/%3E%3C/svg%3E");
+}
+
+.menuIconBenefit {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7a78' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12v8.2H4V12M2.4 7.6h19.2V12H2.4zM12 21.2V7.6M12 7.6H7.8a2.8 2.8 0 1 1 0-5.6C11 2 12 7.6 12 7.6zM12 7.6h4.2a2.8 2.8 0 1 0 0-5.6C13 2 12 7.6 12 7.6z'/%3E%3C/svg%3E");
+}
+
+.menuIconPoints {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7a78' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.6'/%3E%3Cpath d='M12 7.4l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5z'/%3E%3C/svg%3E");
+}
+
+.menuIconShare {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7a78' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='18' cy='5.4' r='2.8'/%3E%3Ccircle cx='6' cy='12' r='2.8'/%3E%3Ccircle cx='18' cy='18.6' r='2.8'/%3E%3Cpath d='M8.4 10.7l7.2-4M8.4 13.3l7.2 4'/%3E%3C/svg%3E");
+}
+
+.menuIconStore {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7a78' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21.2s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11z'/%3E%3Ccircle cx='12' cy='10.2' r='2.6'/%3E%3C/svg%3E");
+}
+
+.menuIconChat {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7a78' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.6 11.6a8.2 8.2 0 0 1-8.8 8.2 9.6 9.6 0 0 1-3.9-.8L3.4 20.6l1.9-4.5a8.2 8.2 0 0 1 6.5-12.7 8.2 8.2 0 0 1 8.8 8.2z'/%3E%3C/svg%3E");
+}
+
+.menuIconStaff {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7a78' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20.6v-2.2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2.2'/%3E%3Ccircle cx='12' cy='7.4' r='4.2'/%3E%3C/svg%3E");
+}
+
+.menuIconAbout {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7a78' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.6'/%3E%3Cpath d='M12 10.8v5.6M12 7.8v.2'/%3E%3C/svg%3E");
+}
+
+.menuText {
+  font-size: $font-size-md;
+  font-weight: $font-weight-normal;
+  letter-spacing: 0.2rpx;
+}
+
+.menuValue {
+  font-size: $font-size-xs;
+}
+
+.menuArrow {
+  font-size: 32rpx;
+  color: $color-text-disabled;
+}
+
+.version {
+  margin-top: $spacing-lg;
+  padding-bottom: $spacing-xl;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  opacity: 0.8;
+}

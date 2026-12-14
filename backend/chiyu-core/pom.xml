@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.chiyu</groupId>
+        <artifactId>chiyu-ai-backend</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>chiyu-core</artifactId>
+    <name>chiyu-core</name>
+    <description>共享内核：领域模型、持久层、对话引擎、号源预约、知识库、通知与通用能力</description>
+
+    <!--
+      共享内核只放"两个应用都要用"的东西：
+      · domain / repository：一套表结构，两个进程共用一套实体与 Mapper
+      · dialogue / catalog / appointment / kb：业务内核
+      · common / auth 基础类：租户上下文、JWT、异常与统一响应
+      这里不包含任何 Controller（除无认证健康探针），也不包含管理端专属能力。
+    -->
+</project>

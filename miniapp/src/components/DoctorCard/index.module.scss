@@ -1,0 +1,169 @@
+@use '@/styles/variables.scss' as *;
+
+.card {
+  display: flex;
+  align-items: center;
+  background: $color-bg-card;
+  border-radius: $radius-lg;
+  padding: $spacing-lg;
+  margin-bottom: $spacing-md;
+  box-shadow: $shadow-card;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.92;
+  }
+}
+
+.avatar {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: $radius-round;
+  background: linear-gradient(135deg, $color-primary-soft 0%, #d3f2ef 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: $spacing-md;
+}
+
+.initial {
+  font-size: $font-size-xl;
+  font-weight: $font-weight-semibold;
+  color: $color-primary-dark;
+}
+
+.info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.nameRow {
+  display: flex;
+  align-items: center;
+}
+
+.name {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  margin-right: $spacing-sm;
+}
+
+.title {
+  font-size: $font-size-xs;
+  color: $color-tag-text;
+  background: $color-tag-bg;
+  border-radius: $radius-xs;
+  padding: 2rpx 10rpx;
+  white-space: nowrap;
+}
+
+.specialty {
+  margin-top: 6rpx;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  @include text-ellipsis;
+}
+
+.schedule {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.action {
+  flex-shrink: 0;
+  height: $button-height-sm;
+  padding: 0 32rpx;
+  margin-left: $spacing-md;
+  border-radius: $radius-button;
+  background: $color-primary-soft;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.actionText {
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  color: $color-primary-dark;
+  white-space: nowrap;
+}
+
+// ============================================================
+// 视觉改版：医生卡是"信任载体"，头像做成方圆形（比正圆更现代），
+// 职称用砂金细描边标签区分身份，排班信息压成一行辅助文字。
+// ============================================================
+
+.card {
+  border: 1rpx solid $color-border;
+  border-radius: $radius-lg;
+  padding: 30rpx 26rpx;
+  margin-bottom: $spacing-md;
+  box-shadow: 0 1rpx 2rpx rgba(16, 42, 40, 0.04), 0 8rpx 24rpx rgba(16, 42, 40, 0.05);
+
+  &:active {
+    transform: scale(0.995);
+    box-shadow: 0 1rpx 2rpx rgba(16, 42, 40, 0.05), 0 4rpx 14rpx rgba(16, 42, 40, 0.06);
+  }
+}
+
+.avatar {
+  width: 108rpx;
+  height: 108rpx;
+  border-radius: 30rpx;
+  margin-right: 24rpx;
+  background: $color-primary-soft;
+  border: 1rpx solid rgba(14, 122, 120, 0.12);
+}
+
+.initial {
+  font-size: 40rpx;
+  color: $color-primary-dark;
+}
+
+.name {
+  font-size: 32rpx;
+  font-weight: $font-weight-semibold;
+  letter-spacing: $tracking-title;
+}
+
+.title {
+  margin-left: 12rpx;
+  padding: 2rpx 12rpx;
+  border-radius: $radius-xs;
+  border: 1rpx solid rgba(189, 138, 60, 0.32);
+  background: $color-accent-soft;
+  color: #8a5f14;
+  font-size: 20rpx;
+}
+
+.specialty {
+  margin-top: 6rpx;
+  font-size: $font-size-xs;
+  line-height: $line-height-normal;
+  color: $color-text-secondary;
+}
+
+.schedule {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.action {
+  padding: 10rpx 22rpx;
+  border-radius: $radius-round;
+  border: 1rpx solid $color-primary;
+  background: transparent;
+}
+
+.actionText {
+  font-size: $font-size-xs;
+  color: $color-primary;
+  font-weight: $font-weight-medium;
+}

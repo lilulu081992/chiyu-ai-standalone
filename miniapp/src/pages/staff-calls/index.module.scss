@@ -1,0 +1,115 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding: $spacing-lg $page-padding $spacing-xl;
+  background: $color-bg-page;
+}
+
+.loading {
+  padding: 80rpx 0;
+  @include flex-center;
+}
+
+.loadingText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.list {
+  margin-top: 0;
+}
+
+.card {
+  padding: $spacing-lg;
+  margin-bottom: $spacing-md;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.caller {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.time {
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-sm;
+}
+
+.intentTag {
+  padding: 2rpx 12rpx;
+  border-radius: $radius-xs;
+  background: $color-primary-soft;
+  font-size: $font-size-xs;
+  color: $color-primary-dark;
+}
+
+.duration {
+  margin-left: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.degradeTag {
+  margin-left: $spacing-sm;
+  padding: 2rpx 12rpx;
+  border-radius: $radius-xs;
+  background: rgba(245, 158, 11, 0.12);
+  font-size: $font-size-xs;
+  color: $color-warning;
+}
+
+.summary {
+  display: block;
+  margin-top: $spacing-sm;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  line-height: $line-height-normal;
+}
+
+.summaryMuted {
+  display: block;
+  margin-top: $spacing-sm;
+  font-size: $font-size-sm;
+  color: $color-text-disabled;
+}
+
+.reasonRow {
+  display: flex;
+  margin-top: $spacing-sm;
+  padding-top: $spacing-sm;
+  border-top: 2rpx solid $color-divider;
+}
+
+.reasonLabel {
+  width: 96rpx;
+  flex-shrink: 0;
+  font-size: $font-size-xs;
+  color: $color-warning;
+}
+
+.reasonValue {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+  line-height: $line-height-normal;
+}

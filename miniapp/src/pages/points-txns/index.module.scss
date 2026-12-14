@@ -1,0 +1,245 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding-bottom: $spacing-xl;
+  background: $color-bg-page;
+}
+
+.header {
+  padding: 48rpx $page-padding 40rpx;
+  background: linear-gradient(150deg, #0b7c7b 0%, #0ea5a4 60%, #2dd4bf 100%);
+  border-bottom-left-radius: 40rpx;
+  border-bottom-right-radius: 40rpx;
+}
+
+.headerLabel {
+  display: block;
+  font-size: $font-size-sm;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.headerValue {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: 72rpx;
+  font-weight: $font-weight-bold;
+  line-height: $line-height-tight;
+  color: $color-text-white;
+}
+
+.headerDesc {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: $font-size-xs;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-lg;
+  padding: $spacing-md 0;
+  border-radius: $radius-md;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.summaryItem {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.summaryLabel {
+  font-size: $font-size-xs;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.summaryIncome,
+.summaryOutgoing,
+.summaryCount {
+  margin-top: 4rpx;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-white;
+}
+
+.summaryDivider {
+  width: 2rpx;
+  height: 48rpx;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.body {
+  padding: $spacing-lg $page-padding 0;
+}
+
+.storeScroll {
+  width: 100%;
+  margin-bottom: $spacing-md;
+  white-space: nowrap;
+}
+
+.chip,
+.chipActive {
+  display: inline-block;
+  margin-right: $spacing-sm;
+  padding: 10rpx 26rpx;
+  border-radius: $radius-button;
+  border: 2rpx solid $color-border;
+  background: $color-bg-card;
+  vertical-align: middle;
+}
+
+.chipActive {
+  border-color: $color-primary;
+  background: $color-primary-soft;
+}
+
+.chipText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.chipTextActive {
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  color: $color-primary-dark;
+}
+
+.loading {
+  padding: 96rpx 0;
+  @include flex-center;
+}
+
+.loadingText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.errorCard {
+  padding: $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.errorText {
+  display: block;
+  font-size: $font-size-sm;
+  line-height: $line-height-loose;
+  color: $color-error;
+}
+
+.retryButton {
+  height: $button-height-sm;
+  margin-top: $spacing-md;
+  border: 2rpx solid $color-border;
+  border-radius: $radius-button;
+  @include flex-center;
+}
+
+.retryText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.list {
+  padding: $spacing-xs $spacing-lg $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  padding: $spacing-md 0;
+  border-bottom: 2rpx solid $color-divider;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.rowLeft {
+  flex: 1;
+  min-width: 0;
+  margin-right: $spacing-sm;
+}
+
+.rowTitle {
+  display: block;
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.rowRemark {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+  @include text-ellipsis;
+}
+
+.rowMeta {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.rowRight {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.amountIn {
+  font-size: $font-size-xl;
+  font-weight: $font-weight-bold;
+  color: $color-primary-dark;
+}
+
+.amountOut {
+  font-size: $font-size-xl;
+  font-weight: $font-weight-bold;
+  color: $color-text-secondary;
+}
+
+.rowBalance {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.directionIn,
+.directionOut {
+  margin-top: 4rpx;
+  padding: 2rpx 12rpx;
+  border-radius: $radius-xs;
+  font-size: $font-size-xs;
+}
+
+.directionIn {
+  background: $color-primary-soft;
+  color: $color-primary-dark;
+}
+
+.directionOut {
+  background: $color-bg-page;
+  color: $color-text-tertiary;
+}
+
+.listFoot {
+  display: block;
+  padding-top: $spacing-md;
+  text-align: center;
+  font-size: $font-size-xs;
+  color: $color-text-disabled;
+}

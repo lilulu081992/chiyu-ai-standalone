@@ -1,0 +1,202 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding-bottom: 200rpx;
+  background: $color-bg-page;
+}
+
+.loading {
+  padding: 120rpx 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loadingText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.hero {
+  padding: $spacing-xl $page-padding $spacing-lg;
+  background: linear-gradient(150deg, $color-primary-dark 0%, $color-primary 100%);
+  border-bottom-left-radius: 40rpx;
+  border-bottom-right-radius: 40rpx;
+}
+
+.heroName {
+  display: block;
+  font-size: 44rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+}
+
+.heroLine {
+  display: block;
+  margin-top: $spacing-sm;
+  font-size: $font-size-sm;
+  color: rgba(255, 255, 255, 0.82);
+  line-height: $line-height-normal;
+}
+
+.heroPhone {
+  display: inline-flex;
+  align-items: center;
+  margin-top: $spacing-lg;
+  height: 68rpx;
+  padding: 0 32rpx;
+  border-radius: $radius-button;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.heroPhoneText {
+  font-size: $font-size-sm;
+  color: $color-text-white;
+}
+
+.body {
+  padding: 0 $page-padding;
+}
+
+.serviceGrid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.serviceCard {
+  position: relative;
+  width: 334rpx;
+  margin-bottom: $spacing-md;
+  padding: $spacing-md;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  border: 2rpx solid transparent;
+  box-shadow: $shadow-card;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.92;
+  }
+}
+
+.serviceCardActive {
+  border-color: $color-primary;
+  background: linear-gradient(140deg, #eafaf8 0%, #ffffff 100%);
+}
+
+.serviceHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.serviceName {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.serviceTag {
+  flex-shrink: 0;
+  margin-left: $spacing-xs;
+  font-size: 20rpx;
+  color: $color-tag-text;
+  background: $color-tag-bg;
+  border-radius: $radius-xs;
+  padding: 2rpx 10rpx;
+  white-space: nowrap;
+}
+
+.servicePrice {
+  display: block;
+  margin-top: $spacing-sm;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-price;
+}
+
+.selectedMark {
+  position: absolute;
+  right: $spacing-md;
+  bottom: $spacing-md;
+  font-size: 20rpx;
+  color: $color-primary-dark;
+}
+
+.parkingCard {
+  padding: $spacing-lg;
+  margin-top: $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.parkingTitle {
+  display: block;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.parkingText {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  line-height: $line-height-normal;
+}
+
+.bottomBar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  padding: $spacing-md $page-padding calc(#{$spacing-md} + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: $shadow-float;
+}
+
+.selectedInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.selectedLabel {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.selectedValue {
+  margin-top: 4rpx;
+  font-size: $font-size-sm;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.selectButton {
+  flex-shrink: 0;
+  height: $button-height-lg;
+  padding: 0 56rpx;
+  margin-left: $spacing-md;
+  border-radius: $radius-button;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.selectButtonText {
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+  color: $color-text-white;
+  white-space: nowrap;
+}

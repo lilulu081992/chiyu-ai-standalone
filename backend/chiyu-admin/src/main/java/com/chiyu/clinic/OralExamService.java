@@ -1,0 +1,211 @@
+package com.chiyu.clinic;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.chiyu.common.BizException;
+import com.chiyu.common.ToothCodes;
+import com.chiyu.common.tenant.TenantContext;
+import com.chiyu.domain.ClinicPatient;
+import com.chiyu.domain.OralExam;
+import com.chiyu.domain.OralExamFinding;
+import com.chiyu.dto.ClinicCommands.OralExamCommand;
+import com.chiyu.dto.ClinicCommands.OralExamFindingCommand;
+import com.chiyu.repository.ClinicPatientMapper;
+import com.chiyu.repository.OralExamFindingMapper;
+import com.chiyu.repository.OralExamMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * 口腔专科检查。
+ * <p>
+ * 一次检查 = 主记录 + 逐牙发现。牙位按 FDI 校验后结构化落库，
+ * 同一次检查里同一牙位只允许一条（与表上的唯一键一致），
+ * 在写入前先校验并给出可读的错误，而不是把数据库唯一键冲突抛给前端。
+ */
+@Service
+public class OralExamService {
+
+    /** 单次检查最多记录的牙位数：恒牙 32 + 乳牙 20，取上限防止恶意刷量 */
+    private static final int MAX_FINDINGS = 52;
+
+    private static final Set<String> SEVERITIES = Set.of("较轻", "中等", "严重");
+
+    private final OralExamMapper examMapper;
+    private final OralExamFindingMapper findingMapper;
+    private final ClinicPatientMapper patientMapper;
+
+    public OralExamService(OralExamMapper examMapper,
+                           OralExamFindingMapper findingMapper,
+                           ClinicPatientMapper patientMapper) {
+        this.examMapper = examMapper;
+        this.findingMapper = findingMapper;
+        this.patientMapper = patientMapper;
+    }
+
+    /** 主记录 + 逐牙发现，前端一次请求就能渲染列表与详情。 */
+    public record ExamDetail(OralExam exam, List<OralExamFinding> findings) {
+    }
+
+    /**
+     * @param tooth 按牙位过滤（FDI），用于「36 号牙历次检查」这类追溯；
+     *              为空表示不按牙位筛选。
+     */
+    public List<ExamDetail> list(Long patientId, String tooth) {
+        LambdaQueryWrapper<OralExam> w = new LambdaQueryWrapper<OralExam>()
+                .eq(patientId != null, OralExam::getClinicPatientId, patientId)
+                .orderByDesc(OralExam::getExamDate)
+                .orderByDesc(OralExam::getCreatedAt);
+        String code = ToothCodes.normalizeOrNull(tooth);
+        if (code != null) {
+            List<Long> examIds = findingMapper.selectList(new LambdaQueryWrapper<OralExamFinding>()
+                            .eq(OralExamFinding::getToothCode, code))
+                    .stream().map(OralExamFinding::getExamId).distinct().collect(Collectors.toList());
+            if (examIds.isEmpty()) {
+                return List.of();
+            }
+            w.in(OralExam::getId, examIds);
+        }
+        List<OralExam> exams = examMapper.selectList(w);
+        if (exams.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<OralExamFinding>> grouped = findingsOf(
+                exams.stream().map(OralExam::getId).collect(Collectors.toList()));
+        // 按牙位反查时，返回的发现也必须收敛到该牙位：
+        // 否则「查 36 号牙」会把同一次检查里 46 号的记录一起带出来，看着像过滤没生效
+        if (code != null) {
+            Map<Long, List<OralExamFinding>> filtered = new LinkedHashMap<>();
+            for (Map.Entry<Long, List<OralExamFinding>> e : grouped.entrySet()) {
+                filtered.put(e.getKey(), e.getValue().stream()
+                        .filter(f -> code.equals(f.getToothCode()))
+                        .collect(Collectors.toList()));
+            }
+            grouped = filtered;
+        }
+        List<ExamDetail> out = new ArrayList<>(exams.size());
+        for (OralExam e : exams) {
+            out.add(new ExamDetail(e, grouped.getOrDefault(e.getId(), List.of())));
+        }
+        return out;
+    }
+
+    public ExamDetail detail(Long id) {
+        OralExam e = mustExist(id);
+        Map<Long, List<OralExamFinding>> grouped = findingsOf(List.of(id));
+        return new ExamDetail(e, grouped.getOrDefault(id, List.of()));
+    }
+
+    @Transactional
+    public ExamDetail create(Long patientId, OralExamCommand cmd) {
+        requirePatient(patientId);
+        OralExam e = new OralExam();
+        e.setTenantId(TenantContext.require());
+        e.setClinicPatientId(patientId);
+        e.setExamDate(cmd.examDate() == null ? LocalDate.now() : cmd.examDate());
+        e.setDoctorId(cmd.doctorId());
+        e.setDoctorName(ClinicSupport.trimToNull(cmd.doctorName()));
+        e.setHealthLevel(ClinicSupport.requireText(cmd.healthLevel(), "口腔健康程度", 16));
+        e.setNextFollowup(cmd.nextFollowup());
+        e.setNote(optionalText(cmd.note(), "备注", 500));
+        e.setCreatedBy(ClinicSupport.currentOperator());
+        e.setCreatedAt(LocalDateTime.now());
+        e.setUpdatedAt(e.getCreatedAt());
+        examMapper.insert(e);
+
+        List<OralExamFinding> findings = buildFindings(e, cmd.findings());
+        for (OralExamFinding f : findings) {
+            findingMapper.insert(f);
+        }
+        return new ExamDetail(e, findings);
+    }
+
+    private List<OralExamFinding> buildFindings(OralExam exam, List<OralExamFindingCommand> commands) {
+        if (commands == null || commands.isEmpty()) {
+            return List.of();
+        }
+        if (commands.size() > MAX_FINDINGS) {
+            throw new BizException(400, "单次检查最多记录 " + MAX_FINDINGS + " 颗牙");
+        }
+        Set<String> seen = new HashSet<>();
+        List<OralExamFinding> rows = new ArrayList<>(commands.size());
+        LocalDateTime now = LocalDateTime.now();
+        for (OralExamFindingCommand c : commands) {
+            String code = ToothCodes.normalizeOrNull(c.toothCode());
+            if (code == null) {
+                throw new BizException(400, "逐牙发现必须填写牙位，如 36");
+            }
+            if (!seen.add(code)) {
+                throw new BizException(400, "牙位 " + code + " 重复，同一次检查中每颗牙只能记录一条");
+            }
+            OralExamFinding f = new OralExamFinding();
+            f.setTenantId(exam.getTenantId());
+            f.setExamId(exam.getId());
+            f.setToothCode(code);
+            f.setSymptom(ClinicSupport.requireText(c.symptom(), "检查所见", 200));
+            f.setSeverity(severity(c.severity()));
+            f.setSuggestTime(optionalText(c.suggestTime(), "建议时间", 64));
+            f.setNote(optionalText(c.note(), "牙位备注", 200));
+            f.setCreatedAt(now);
+            rows.add(f);
+        }
+        return rows;
+    }
+
+    /** 可空文本：空串归一为 null，超长直接拒绝。 */
+    private String optionalText(String value, String label, int maxLen) {
+        String t = ClinicSupport.trimToNull(value);
+        if (t != null && t.length() > maxLen) {
+            throw new BizException(400, label + "不能超过 " + maxLen + " 字");
+        }
+        return t;
+    }
+
+    private String severity(String raw) {
+        String s = ClinicSupport.trimToNull(raw);
+        if (s == null) {
+            return null;
+        }
+        if (!SEVERITIES.contains(s)) {
+            throw new BizException(400, "程度只能是：较轻 / 中等 / 严重");
+        }
+        return s;
+    }
+
+    private Map<Long, List<OralExamFinding>> findingsOf(List<Long> examIds) {
+        if (examIds == null || examIds.isEmpty()) {
+            return Map.of();
+        }
+        return findingMapper.selectList(new LambdaQueryWrapper<OralExamFinding>()
+                        .in(OralExamFinding::getExamId, examIds)
+                        .orderByAsc(OralExamFinding::getToothCode))
+                .stream().collect(Collectors.groupingBy(OralExamFinding::getExamId));
+    }
+
+    private void requirePatient(Long patientId) {
+        if (patientId == null) {
+            throw new BizException(400, "缺少患者档案");
+        }
+        ClinicPatient p = patientMapper.selectById(patientId);
+        if (p == null || (p.getDeleted() != null && p.getDeleted() == 1)) {
+            throw new BizException(404, "患者档案不存在或已在回收站");
+        }
+    }
+
+    private OralExam mustExist(Long id) {
+        OralExam e = examMapper.selectById(id);
+        if (e == null) {
+            throw new BizException(404, "口腔检查记录不存在");
+        }
+        return e;
+    }
+}

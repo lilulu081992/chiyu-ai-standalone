@@ -1,0 +1,153 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding: $spacing-lg $page-padding $spacing-xl;
+  background: $color-bg-page;
+}
+
+.searchBar {
+  display: flex;
+  align-items: center;
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  height: $button-height-md;
+  padding: 0 $spacing-md;
+  box-sizing: border-box;
+  border-radius: $radius-md;
+  background: $color-bg-card;
+  border: 2rpx solid $color-border;
+  font-size: $font-size-md;
+  color: $color-text-primary;
+}
+
+.searchButton {
+  flex-shrink: 0;
+  height: $button-height-md;
+  padding: 0 $spacing-lg;
+  margin-left: $spacing-sm;
+  border-radius: $radius-button;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  @include flex-center;
+
+  &:active {
+    opacity: 0.9;
+  }
+}
+
+.searchButtonText {
+  font-size: $font-size-md;
+  color: $color-text-white;
+  white-space: nowrap;
+}
+
+.loading {
+  padding: 80rpx 0;
+  @include flex-center;
+}
+
+.loadingText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.list {
+  margin-top: $spacing-md;
+}
+
+.card {
+  padding: $spacing-lg;
+  margin-bottom: $spacing-md;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+
+  &:active {
+    background: $color-bg-hover;
+  }
+}
+
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.nameRow {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.name {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.sex {
+  flex-shrink: 0;
+  margin-left: $spacing-xs;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.chartNo {
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.phone {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: $spacing-xs;
+}
+
+.tag {
+  margin-top: $spacing-xs;
+  margin-right: $spacing-xs;
+  padding: 2rpx 12rpx;
+  border-radius: $radius-xs;
+  background: $color-tag-bg;
+  font-size: $font-size-xs;
+  color: $color-tag-text;
+}
+
+.detail {
+  margin-top: $spacing-md;
+  padding-top: $spacing-sm;
+  border-top: 2rpx solid $color-divider;
+}
+
+.detailRow {
+  display: flex;
+  margin-top: $spacing-xs;
+}
+
+.detailLabel {
+  width: 120rpx;
+  flex-shrink: 0;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.detailValue {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+  line-height: $line-height-normal;
+}

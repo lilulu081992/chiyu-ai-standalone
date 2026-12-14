@@ -1,0 +1,185 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  background: $color-bg-page;
+  padding-bottom: $spacing-xl;
+}
+
+.header {
+  padding: 48rpx $page-padding 72rpx;
+  background: linear-gradient(150deg, #0b7c7b 0%, #0ea5a4 60%, #2dd4bf 100%);
+  border-bottom-left-radius: 40rpx;
+  border-bottom-right-radius: 40rpx;
+}
+
+.headerTitle {
+  display: block;
+  font-size: 44rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+}
+
+.headerDesc {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: $font-size-sm;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.body {
+  margin-top: -40rpx;
+  padding: 0 $page-padding;
+}
+
+.loading {
+  padding: 96rpx 0;
+  @include flex-center;
+}
+
+.loadingText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.card {
+  padding: $spacing-lg;
+  margin-bottom: $spacing-md;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cardTitle {
+  flex: 1;
+  min-width: 0;
+  margin-right: $spacing-sm;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.status {
+  flex-shrink: 0;
+  padding: 4rpx 16rpx;
+  border-radius: $radius-button;
+  background: $color-primary-soft;
+  font-size: $font-size-xs;
+  color: $color-primary-dark;
+  white-space: nowrap;
+}
+
+.rewardRow {
+  display: flex;
+  align-items: baseline;
+  margin-top: $spacing-md;
+}
+
+.rewardValue {
+  font-size: 48rpx;
+  font-weight: $font-weight-bold;
+  color: $color-price;
+  line-height: $line-height-tight;
+}
+
+.rewardUnit {
+  margin-left: 6rpx;
+  font-size: $font-size-sm;
+  color: $color-price;
+}
+
+.rewardName {
+  flex: 1;
+  min-width: 0;
+  margin-left: $spacing-sm;
+  text-align: right;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.codeBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: $spacing-md;
+  padding: $spacing-sm $spacing-md;
+  border: 2rpx dashed $color-primary;
+  border-radius: $radius-md;
+  background: $color-primary-soft;
+}
+
+.codeLabel {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.codeValue {
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  letter-spacing: 2rpx;
+  color: $color-primary-dark;
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: $spacing-md;
+}
+
+.metaText {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.pointsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: $spacing-md;
+}
+
+.pointsStore {
+  flex: 1;
+  min-width: 0;
+  margin-right: $spacing-sm;
+  font-size: $font-size-sm;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.pointsValue {
+  font-size: 36rpx;
+  font-weight: $font-weight-bold;
+  color: $color-price;
+}
+
+.pointsRate {
+  margin-left: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  white-space: nowrap;
+}
+
+.moreButton {
+  height: $button-height-md;
+  margin-top: $spacing-md;
+  border: 2rpx solid $color-border;
+  border-radius: $radius-button;
+  background: $color-bg-card;
+  @include flex-center;
+}
+
+.moreText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}

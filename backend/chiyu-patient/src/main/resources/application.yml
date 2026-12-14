@@ -1,0 +1,17 @@
+server:
+  port: ${PORT:8081}
+
+spring:
+  application:
+    name: chiyu-patient
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  config:
+    import: classpath:application-common.yml
+
+# 患者端不装配语音/呼叫转移能力，缺少云凭证时也不会启动失败
+chiyu:
+  speech:
+    provider: mock
+  call-control:
+    provider: mock

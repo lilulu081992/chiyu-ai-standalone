@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>齿语 AI · 连接设置</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+      color: #17323a;
+      background:
+        radial-gradient(1200px 600px at 15% 0%, rgba(19, 166, 160, .22), transparent 60%),
+        radial-gradient(900px 500px at 100% 100%, rgba(12, 107, 104, .18), transparent 55%),
+        #eef7f6;
+    }
+    .card {
+      width: 460px;
+      max-width: calc(100vw - 48px);
+      padding: 38px 38px 30px;
+      background: #fff;
+      border-radius: 18px;
+      box-shadow: 0 18px 50px rgba(10, 70, 68, .16), 0 2px 6px rgba(10, 70, 68, .06);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: .5px;
+      color: #0c6b68;
+    }
+    .brand-mark {
+      width: 30px; height: 30px;
+      display: grid; place-items: center;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #13a6a0, #0c6b68);
+      color: #fff; font-size: 15px; font-weight: 700;
+    }
+    h1 {
+      margin: 22px 0 6px;
+      font-size: 24px;
+      letter-spacing: .5px;
+    }
+    .subtitle {
+      margin: 0 0 26px;
+      font-size: 13px;
+      line-height: 1.7;
+      color: #648089;
+    }
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #2b4a53;
+    }
+    input {
+      width: 100%;
+      height: 44px;
+      padding: 0 13px;
+      font-size: 14px;
+      color: #17323a;
+      background: #f7fbfa;
+      border: 1px solid #d3e3e1;
+      border-radius: 10px;
+      outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    input:focus {
+      border-color: #13a6a0;
+      box-shadow: 0 0 0 3px rgba(19, 166, 160, .16);
+      background: #fff;
+    }
+    .hint {
+      margin: 9px 0 0;
+      font-size: 12px;
+      line-height: 1.6;
+      color: #7b949b;
+    }
+    .error {
+      display: none;
+      margin: 16px 0 0;
+      padding: 10px 12px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #a3282d;
+      background: #fdf0f0;
+      border: 1px solid #f3cdcd;
+      border-radius: 8px;
+    }
+    .error.show { display: block; }
+    button {
+      width: 100%;
+      height: 46px;
+      margin-top: 24px;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      color: #fff;
+      background: linear-gradient(135deg, #13a6a0, #0c6b68);
+      border: 0;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: transform .12s, box-shadow .15s, opacity .15s;
+    }
+    button:hover { box-shadow: 0 8px 20px rgba(12, 107, 104, .26); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: .65; cursor: default; box-shadow: none; }
+    .foot {
+      margin-top: 18px;
+      font-size: 12px;
+      line-height: 1.6;
+      color: #93a7ac;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <span class="brand-mark">齿</span>
+      <span>齿语 AI · 运营后台</span>
+    </div>
+    <h1>连接线上服务器</h1>
+    <p class="subtitle">首次使用请填写线上后台地址，之后启动会直接进入登录页。</p>
+
+    <form id="form" novalidate>
+      <label for="baseUrl">线上访问地址</label>
+      <input id="baseUrl" name="baseUrl" type="text" autocomplete="off" spellcheck="false"
+             placeholder="https://admin.example.com">
+      <p class="hint">可以只填域名，也可以填完整的 console.html 地址。请使用 HTTPS。</p>
+      <div class="error" id="error" role="alert"></div>
+      <button id="submit" type="submit">保存并进入</button>
+    </form>
+
+    <p class="foot">地址保存在本机，不会上传；可随时在菜单「应用 → 服务器设置」中修改。</p>
+  </main>
+
+  <script>
+    const form = document.getElementById('form')
+    const input = document.getElementById('baseUrl')
+    const errorBox = document.getElementById('error')
+    const submitBtn = document.getElementById('submit')
+
+    function showError(message) {
+      errorBox.textContent = message
+      errorBox.classList.toggle('show', Boolean(message))
+    }
+
+    const params = new URLSearchParams(location.search)
+    if (params.get('error')) {
+      showError(params.get('error'))
+    }
+
+    window.chiyuDesktop.getBaseUrl().then(function (config) {
+      if (config && config.baseUrl) {
+        input.value = config.baseUrl
+      }
+      input.focus()
+    })
+
+    input.addEventListener('input', function () { showError('') })
+
+    form.addEventListener('submit', async function (event) {
+      event.preventDefault()
+      const value = input.value.trim()
+      if (!value) {
+        showError('请输入线上访问地址')
+        return
+      }
+      showError('')
+      submitBtn.disabled = true
+      submitBtn.textContent = '正在连接…'
+      try {
+        await window.chiyuDesktop.saveBaseUrl(value)
+      } catch (err) {
+        submitBtn.disabled = false
+        submitBtn.textContent = '保存并进入'
+        const message = String((err && err.message) || err)
+          .replace(/^Error invoking remote method '[^']+':\s*/i, '')
+          .replace(/^Error:\s*/i, '')
+        showError(message || '保存失败，请重试')
+      }
+    })
+  </script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>齿语AI 运营后台 UI 功能测试报告（修复后）</title>
+<style>
+  :root{--ok:#1a7f37;--bad:#c0392b;--warn:#b8860b;--bg:#f6f7f9;--card:#fff;--line:#e3e6ea;--txt:#1f2329;--muted:#646a73}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--txt);line-height:1.6;padding:32px}
+  .wrap{max-width:1080px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 6px}
+  .sub{color:var(--muted);font-size:14px;margin-bottom:24px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px 24px;margin-bottom:18px}
+  .stats{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+  .stat{flex:1;min-width:130px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px}
+  .stat .n{font-size:30px;font-weight:700}
+  .stat .l{color:var(--muted);font-size:13px}
+  .s-ok .n{color:var(--ok)} .s-bad .n{color:var(--bad)} .s-warn .n{color:var(--warn)}
+  h2{font-size:18px;margin:0 0 12px;border-left:4px solid #2b6cb0;padding-left:10px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
+  th{background:#f0f2f5;font-weight:600;color:#374151}
+  .tag{display:inline-block;padding:1px 9px;border-radius:10px;font-size:12px;font-weight:600;white-space:nowrap}
+  .t-ok{background:#e6f4ea;color:var(--ok)} .t-bad{background:#fdecea;color:var(--bad)} .t-warn{background:#fff4e0;color:var(--warn)} .t-info{background:#eef2ff;color:#4338ca}
+  .issue{border-left:4px solid var(--ok);background:#f2fbf4;padding:14px 18px;border-radius:6px;margin:12px 0}
+  .issue h3{margin:0 0 6px;font-size:15px}
+  .issue p{margin:4px 0;font-size:13.5px}
+  code{background:#f2f3f5;padding:1px 6px;border-radius:4px;font-family:Consolas,monospace;font-size:12.5px;color:#b02a37}
+  .fix{background:#eef7ff;border-left:4px solid #2b6cb0;padding:12px 16px;border-radius:6px;font-size:13.5px;margin-top:10px}
+  ul{margin:6px 0;padding-left:20px} li{margin:3px 0}
+  .note{font-size:13px;color:var(--muted);margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>齿语AI 运营后台 · UI 功能测试报告（P0 修复后回归）</h1>
+  <div class="sub">测试地址：<code>http://localhost:8899/console.html?api=http://localhost:8081</code> ｜ 回归时间：2026-12-09 ｜ 方式：Playwright 驱动的 Edge 无头浏览器，实测点击/输入/提交</div>
+
+  <div class="stats">
+    <div class="stat"><div class="n">51</div><div class="l">测试用例总数</div></div>
+    <div class="stat s-ok"><div class="n">50</div><div class="l">脚本 PASS</div></div>
+    <div class="stat s-warn"><div class="n">1</div><div class="l">用例设计问题</div></div>
+    <div class="stat s-ok"><div class="n">133+3</div><div class="l">后端单测全绿</div></div>
+  </div>
+
+  <div class="card">
+    <h2>一、修复结论</h2>
+    <p>首轮测试发现的两个真实产品缺陷已全部修复并回归通过：</p>
+    <div class="issue">
+      <h3>✅ P0 雪花 ID 精度丢失 — 已修复</h3>
+      <p><b>根因：</b>服务端 <code>ASSIGN_ID</code> 生成的 19 位 Long ID 超过 JS 安全整数 2^53，以 JSON 数字下发后浏览器 <code>JSON.parse</code> 静默改写尾数，导致编辑/删除/状态变更携带错误 ID，服务端返回 400「不存在」。</p>
+      <p><b>修复（三处联动）：</b></p>
+      <ul>
+        <li><b>后端</b>：新增 <code>chiyu-core/.../config/JacksonIdConfig.java</code>，自定义序列化器——只有绝对值超过 2^53 的 Long 转字符串，小整数（tenantId、doctorId 等）保持数字，金额 BigDecimal/计数 Integer 不受影响。放 core 模块，admin 与 patient 共享。</li>
+        <li><b>前端 onclick</b>：所有 <code>onclick="fn(' + id + ')"</code> 改为字符串字面量传参（共 44 处 + 6 处二次拼接 + 3 处表达式形式），避免字符串 ID 被当作 JS 数字字面量二次丢精度。</li>
+        <li><b>前端表单</b>：去掉 7 处对雪花 ID 字段的 <code>Number()</code> 转换（患者/病历/账单/回访/库存），改为原样传字符串；后端 DTO 的 Long 字段可自动反序列化字符串。</li>
+      </ul>
+      <p><b>验证：</b>API 新增条目返回字符串 id；真实点击流程「新建患者→写病历→回访→到诊」全通过且零 400；全量 UI 回归中所有带 ID 的操作均成功。</p>
+    </div>
+    <div class="issue">
+      <h3>✅ P1 loadDetail 未定义变量 — 已修复</h3>
+      <p><code>console.js</code> 的 <code>loadDetail(id)</code> 内用了未定义的 <code>force</code>，改为 <code>loadDetail(id, force)</code>。商户详情跳转回归通过，副标题正常显示编号与门店数上限，控制台零 JS 错误。</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>二、回归结果（51 项）</h2>
+    <table>
+      <tr><th style="width:90px">模块</th><th style="width:190px">测试项</th><th style="width:80px">结果</th><th>实测反馈</th></tr>
+      <tr><td>登录</td><td>登录框 / 错误密码 / 正确登录</td><td><span class="tag t-ok">通过</span></td><td>3 项全部正常</td></tr>
+      <tr><td>菜单导航</td><td>18 个菜单逐一跳转</td><td><span class="tag t-ok">通过</span></td><td>全部切到对应页、内容正常、无加载失败</td></tr>
+      <tr><td>商户管理</td><td>详情跳转 / 开通商户</td><td><span class="tag t-ok">通过</span></td><td>副标题正常；一次性初始密码弹出</td></tr>
+      <tr><td>账号管理</td><td>开通账号 / 重置密码</td><td><span class="tag t-ok">通过</span></td><td>重置密码成功（修复前报"账号不存在"）</td></tr>
+      <tr><td>知识库</td><td>新增 / 编辑 / 停用启用 / 删除</td><td><span class="tag t-ok">通过</span></td><td>4 项全通过，编辑提示"条目已更新，立即生效"</td></tr>
+      <tr><td>患者档案</td><td>新建 / 查询 / 编辑 / 删除恢复</td><td><span class="tag t-ok">通过</span></td><td>4 项全通过</td></tr>
+      <tr><td>电子病历</td><td>新增 / 编辑定稿作废</td><td><span class="tag t-ok">通过</span></td><td>病历保存成功（修复前报"患者不存在"）</td></tr>
+      <tr><td>收费管理</td><td>开单 / 收款退款 / 查询</td><td><span class="tag t-ok">通过</span></td><td>账单生成、收款入账成功</td></tr>
+      <tr><td>预约排班</td><td>新增排班 / 预约改约轨迹取消</td><td><span class="tag t-ok">通过*</span></td><td>排班、预约成功；唯一 400 为"该时段已被预约"的正常业务校验</td></tr>
+      <tr><td>回访随访</td><td>新建完成 / 规则增删</td><td><span class="tag t-ok">通过</span></td><td>回访创建成功、规则可增删</td></tr>
+      <tr><td>库房耗材</td><td>新增 / 入库 / 领用</td><td><span class="tag t-ok">通过</span></td><td>三步均成功（修复前入库领用 400）</td></tr>
+      <tr><td>今日工作</td><td>登记到诊</td><td><span class="tag t-ok">通过</span></td><td>成功加入候诊队列</td></tr>
+      <tr><td>角色/菜单</td><td>角色权限保存 / 权限点增删</td><td><span class="tag t-ok">通过</span></td><td>权限即时生效</td></tr>
+      <tr><td>门店概览</td><td>呼叫转移开关 / 推送日报</td><td><span class="tag t-ok">通过</span></td><td>日报正常推送</td></tr>
+      <tr><td>对账报表</td><td>查询/筛选</td><td><span class="tag t-ok">通过</span></td><td>净收/收款/退款 KPI 正常</td></tr>
+      <tr><td>操作日志</td><td>查询/筛选</td><td><span class="tag t-ok">通过</span></td><td>日志列表正常</td></tr>
+      <tr><td>上手教程</td><td>步骤切换/完成/重置</td><td><span class="tag t-ok">通过</span></td><td>无异常</td></tr>
+      <tr><td>使用反馈</td><td>提交→回复</td><td><span class="tag t-info">用例问题</span></td><td>平台账号 admin 下提交卡按设计隐藏，需用商户账号测</td></tr>
+    </table>
+    <p class="note">* 预约唯一 400 为「该时段已被预约」，是重复时间下的正常业务冲突校验，非缺陷。JS 控制台零错误。</p>
+  </div>
+
+  <div class="card">
+    <h2>三、验证方式</h2>
+    <ul>
+      <li><b>后端单测</b>：133 个原有测试 + 3 个新增 <code>BigLongIdSerializationTest</code>（雪花 ID 转字符串 / 2^53 边界 / 实体主键），全部 0 失败。</li>
+      <li><b>序列化断言</b>：容器 ObjectMapper 输出 <code>"id":"2130458781815951362"</code> 而 <code>"tenantId":1001</code> 保持数字。</li>
+      <li><b>真实点击 E2E</b>：不通过脚本注入参数，直接点击页面按钮完成「新建患者→写病历→回访→到诊」，零 400。</li>
+      <li><b>全量 UI 回归</b>：51 项，脚本 50 PASS；逐条核对实际反馈，所有精度相关失败均消除。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>四、改动文件</h2>
+    <ul>
+      <li><code>backend/chiyu-core/src/main/java/com/chiyu/config/JacksonIdConfig.java</code>（新增）</li>
+      <li><code>backend/chiyu-admin/src/test/java/com/chiyu/BigLongIdSerializationTest.java</code>（新增）</li>
+      <li><code>frontend/assets/js/console.js</code>（onclick 字符串化、去 Number 转换、loadDetail 修复）</li>
+      <li>本报告 <code>docs/UI功能测试报告.html</code></li>
+    </ul>
+    <p class="note">说明：后端配置放 core 模块，患者端应用同样受益（API 返回的 ID 自动变字符串）。小程序端 JS 若存在对 ID 的 <code>Number()</code> 转换，需在体验版联调时另行排查。</p>
+  </div>
+</div>
+</body>
+</html>

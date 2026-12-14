@@ -1,0 +1,2058 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>齿语 AI · 运营后台</title>
+<link rel="icon" href="assets/img/logo.png" type="image/png">
+<link rel="stylesheet" href="assets/css/main.css?v=4.8">
+<link rel="stylesheet" href="assets/css/console.css?v=7.7">
+<script>
+  /* 刷新时先用本地令牌做一次同步预判：有令牌就先压住登录页，
+     等 /auth/me 回来再决定进后台还是回登录页，避免"登录页一闪而过" */
+  (function () {
+    try {
+      if (localStorage.getItem('chiyu_token')) {
+        document.documentElement.className += ' boot-pending';
+      }
+    } catch (e) { /* 隐私模式禁用 localStorage：按未登录处理 */ }
+  })();
+</script>
+</head>
+<body>
+
+<!-- 首屏占位：本地有登录态时代替登录页，鉴权结果回来即收起 -->
+<div class="boot-splash" id="bootSplash" aria-hidden="true">
+  <div class="boot-spinner"></div>
+  <p>正在恢复登录状态…</p>
+</div>
+
+<!-- 切换门店：数据整体重取期间挡住交互，避免把上一家门店的数据当成新门店的 -->
+<div class="store-mask" id="storeMask" aria-hidden="true">
+  <div class="store-mask-card">
+    <div class="boot-spinner"></div>
+    <p class="store-mask-title">正在切换到 <b id="storeMaskName">—</b></p>
+    <p class="store-mask-sub">正在重新加载该门店的数据…</p>
+  </div>
+</div>
+
+<!-- ==================== 登录 ==================== -->
+<div class="login-wrap" id="loginView">
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="brand-mark">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3c-2 0-2.5 1-4 1s-2-.6-3 .4C4 5.4 4.4 7.6 5 9.6c.6 2 1 4.4 1.4 6.4.3 1.6.7 3 1.8 3 1.2 0 1.3-1.8 1.8-3.4.4-1.3.9-2.2 2-2.2s1.6.9 2 2.2c.5 1.6.6 3.4 1.8 3.4 1.1 0 1.5-1.4 1.8-3 .4-2 .8-4.4 1.4-6.4.6-2 1-4.2 0-5.2-1-1-1.5-.4-3-.4s-2-1-4-1z"/>
+        </svg>
+      </div>
+      <h1>齿语 AI 运营后台</h1>
+    </div>
+    <p class="login-sub">给客户开通账号、管理门店与服务期</p>
+
+    <div class="login-error" id="loginError"></div>
+    <div class="login-notice" id="loginNotice" style="display:none"></div>
+
+    <form id="loginForm" onsubmit="return doLogin(event)">
+      <div class="field">
+        <label for="username">登录账号</label>
+        <input id="username" name="username" autocomplete="username" placeholder="手机号或账号" required>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="password">密码</label>
+          <button type="button" class="forgot-link" onclick="openForgot()">忘记密码？</button>
+        </div>
+        <input id="password" name="password" type="password" autocomplete="current-password"
+               placeholder="请输入密码" required>
+      </div>
+      <button class="btn btn-primary btn-block" type="submit" id="loginBtn">登录</button>
+    </form>
+
+    <!-- 找回密码弹窗：短信验证码证明手机号归属后，由用户自己设置新密码 -->
+    <div class="fp-mask" id="fpMask" role="dialog" aria-modal="true" aria-labelledby="fpTitle">
+      <div class="fp-card">
+        <div class="fp-head">
+          <div class="fp-title" id="fpTitle">找回密码</div>
+          <button type="button" class="fp-close" onclick="closeForgot()" aria-label="关闭">&times;</button>
+        </div>
+        <div class="fp-steps" id="fpSteps">
+          <span class="fp-step active" data-step="1">1 账号</span>
+          <span class="fp-step" data-step="2">2 验证码</span>
+          <span class="fp-step" data-step="3">3 新密码</span>
+        </div>
+
+        <div class="fp-body" id="fpStep1">
+          <p class="fp-tip">输入登录账号或手机号，验证码会发送到该账号绑定的手机号。</p>
+          <label class="fp-label" for="fpAccount">登录账号或手机号</label>
+          <input id="fpAccount" autocomplete="username" placeholder="手机号或账号">
+          <div class="fp-msg" id="fpMsg1"></div>
+          <div class="fp-actions">
+            <button type="button" class="btn btn-ghost" onclick="closeForgot()">取消</button>
+            <button type="button" class="btn btn-primary" id="fpBtn1" onclick="fpStart()">获取验证码</button>
+          </div>
+        </div>
+
+        <div class="fp-body" id="fpStep2" style="display:none">
+          <p class="fp-tip">如果账号已绑定手机号，验证码已发出，<b>5 分钟内有效</b>。</p>
+          <label class="fp-label" for="fpCode">6 位验证码</label>
+          <input id="fpCode" class="fp-code" inputmode="numeric" autocomplete="one-time-code"
+                 maxlength="6" placeholder="请输入验证码">
+          <div class="fp-msg" id="fpMsg2"></div>
+          <div class="fp-resend" id="fpResendRow">
+            <span>没收到？</span>
+            <button type="button" class="fp-resend-btn" id="fpResendBtn" onclick="fpStart(true)">重新发送</button>
+            <span class="fp-count" id="fpCount"></span>
+          </div>
+          <div class="fp-actions">
+            <button type="button" class="btn btn-ghost" onclick="fpBack()">上一步</button>
+            <button type="button" class="btn btn-primary" id="fpBtn2" onclick="fpVerify()">下一步</button>
+          </div>
+        </div>
+
+        <div class="fp-body" id="fpStep3" style="display:none">
+          <p class="fp-tip">设置新密码，至少 8 位且同时包含字母和数字。</p>
+          <label class="fp-label" for="fpNewPwd">新密码</label>
+          <input id="fpNewPwd" type="password" autocomplete="new-password" placeholder="新密码">
+          <label class="fp-label" for="fpNewPwd2">确认新密码</label>
+          <input id="fpNewPwd2" type="password" autocomplete="new-password" placeholder="再输入一次">
+          <div class="fp-msg" id="fpMsg3"></div>
+          <div class="fp-actions">
+            <button type="button" class="btn btn-ghost" onclick="closeForgot()">取消</button>
+            <button type="button" class="btn btn-primary" id="fpBtn3" onclick="fpCommit()">保存新密码</button>
+          </div>
+        </div>
+
+        <p class="fp-foot">手机号已停用或收不到验证码？请联系平台管理员在「账号管理」里重置密码。</p>
+      </div>
+    </div>
+
+    <div class="login-foot">
+      演示账号：<code>admin / Admin@123</code>（平台，可开通商户）<br>
+      <code>13900001111 / Store@123</code>（商户，管两家门店）
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 主体 ==================== -->
+<div class="app" id="appView" style="display:none">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">
+        <div class="brand-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3c-2 0-2.5 1-4 1s-2-.6-3 .4C4 5.4 4.4 7.6 5 9.6c.6 2 1 4.4 1.4 6.4.3 1.6.7 3 1.8 3 1.2 0 1.3-1.8 1.8-3.4.4-1.3.9-2.2 2-2.2s1.6.9 2 2.2c.5 1.6.6 3.4 1.8 3.4 1.1 0 1.5-1.4 1.8-3 .4-2 .8-4.4 1.4-6.4.6-2 1-4.2 0-5.2-1-1-1.5-.4-3-.4s-2-1-4-1z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">齿语 AI</div>
+          <div class="brand-sub">OPERATOR CONSOLE</div>
+        </div>
+      </div>
+    </div>
+
+    <nav class="nav" id="navList">
+      <!-- 工作台：每天进门先看的两个总览 -->
+      <div class="nav-group" data-group="work">
+        <button type="button" class="nav-group-head">
+          工作台
+          <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="nav-group-body">
+          <div class="nav-item" data-page="overview" data-perm="store:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+              <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+            </svg>
+            门店概览
+          </div>
+          <div class="nav-item" data-page="workbench" data-perm="clinic:workbench">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+            </svg>
+            今日工作
+          </div>
+        </div>
+      </div>
+
+      <!-- 患者与预约：前台每天的入口 -->
+      <div class="nav-group" data-group="clinic">
+        <button type="button" class="nav-group-head">
+          患者与预约
+          <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="nav-group-body">
+          <div class="nav-item" data-page="patients" data-perm="clinic:patient:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+            </svg>
+            患者档案
+          </div>
+          <div class="nav-item" data-page="schedule" data-perm="ops:schedule:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 13h3M8 17h7"/>
+            </svg>
+            预约排班
+          </div>
+        </div>
+      </div>
+
+      <!-- 诊疗：病历、检查、影像、技工、计划 -->
+      <div class="nav-group" data-group="care">
+        <button type="button" class="nav-group-head">
+          诊疗
+          <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="nav-group-body">
+          <div class="nav-item" data-page="records" data-perm="clinic:record:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>
+            </svg>
+            电子病历
+          </div>
+          <div class="nav-item" data-page="oralexams" data-perm="clinic:oralexam:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 3c2 0 3 1.8 3 4v3c0 2 1 3 2 5 1 1.7.5 4-2 4-2 0-2-2-3-2s-1 2-3 2c-2.5 0-3-2.3-2-4 1-2 2-3 2-5V7c0-2.2 1-4 3-4z"/>
+            </svg>
+            口腔检查
+          </div>
+          <div class="nav-item" data-page="consents" data-perm="clinic:consent:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+            </svg>
+            知情同意书
+          </div>
+          <div class="nav-item" data-page="imaging" data-perm="imaging:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/><circle cx="15" cy="8" r="1.6"/>
+            </svg>
+            影像中心
+          </div>
+          <div class="nav-item" data-page="denture" data-perm="clinic:denture:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 7h16M6 7v10a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7"/><path d="M9 4h6M10 11h4"/>
+            </svg>
+            技工加工
+          </div>
+          <div class="nav-item" data-page="plans" data-perm="clinic:plan:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 4h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>
+              <path d="M10 9h4M10 13h4M10 17h2"/>
+            </svg>
+            治疗计划
+          </div>
+        </div>
+      </div>
+
+      <!-- 门店运营：触达、感控、排班与备份等日常管理 -->
+      <div class="nav-group" data-group="storeops">
+        <button type="button" class="nav-group-head">
+          门店运营
+          <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="nav-group-body">
+          <div class="nav-item" data-page="infection" data-perm="clinic:infection:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z"/><path d="M9.5 12l2 2 3.5-4"/>
+            </svg>
+            感控与设备
+          </div>
+          <div class="nav-item" data-page="message" data-perm="clinic:message:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 5h16v12H8l-4 3z"/><path d="M8 9h8M8 12h5"/>
+            </svg>
+            消息触达
+          </div>
+          <div class="nav-item" data-page="backup" data-perm="clinic:backup:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/>
+              <path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>
+            </svg>
+            备份中心
+          </div>
+          <div class="nav-item" data-page="consult" data-perm="clinic:consult:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12a8 8 0 01-8 8H7l-4 2 1.5-4.5A8 8 0 1121 12z"/><path d="M8 11h8M8 14h5"/>
+            </svg>
+            咨询与转介
+          </div>
+          <div class="nav-item" data-page="attendance" data-perm="clinic:attendance:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/>
+              <path d="M8 15h2M14 15h2"/>
+            </svg>
+            考勤排班
+          </div>
+          <div class="nav-item" data-page="template" data-perm="clinic:template:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+              <path d="M14 2v6h6M9 13h6M9 17h6"/>
+            </svg>
+            价目与模板
+          </div>
+          <div class="nav-item" data-page="voice" data-perm="clinic:voice:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0M12 17v5"/>
+            </svg>
+            语音助手
+          </div>
+        </div>
+      </div>
+
+      <!-- 收费与结算：开单、收款、退费与欠费 -->
+      <div class="nav-group" data-group="charge">
+        <button type="button" class="nav-group-head">
+          收费与结算
+          <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="nav-group-body">
+          <div class="nav-item" data-page="bills" data-perm="clinic:bill:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>
+            </svg>
+            收费管理
+          </div>
+        </div>
+      </div>
+
+      <!-- 经营与库房：钱和货 -->
+      <div class="nav-group" data-group="ops">
+        <button type="button" class="nav-group-head">
+          经营与库房
+          <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="nav-group-body">
+          <div class="nav-item" data-page="finance" data-perm="ops:finance:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 3v18h18M7 15l4-5 3 3 5-7"/>
+            </svg>
+            对账报表
+          </div>
+          <div class="nav-item" data-page="inventory" data-perm="ops:inventory:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+              <path d="M3.3 7L12 12l8.7-5M12 22V12"/>
+            </svg>
+            库房耗材
+          </div>
+        </div>
+      </div>
+
+      <!-- 智能服务：知识库 + AI 电话（AI 相关项按订阅显示） -->
+      <div class="nav-group" data-group="ai">
+        <button type="button" class="nav-group-head">
+          智能服务
+          <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="nav-group-body">
+          <div class="nav-item" data-page="kb" data-perm="kb:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            </svg>
+            知识库
+          </div>
+          <div class="nav-item" data-page="calls" data-perm="call:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.5-1.1a2 2 0 0 1 2.1-.5c.8.3 1.7.5 2.6.6a2 2 0 0 1 1.7 2z"/>
+            </svg>
+            通话记录
+          </div>
+          <div class="nav-item" data-page="followups" data-perm="ops:followup:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7"/>
+              <path d="M14 3h7v7M21 3l-9 9"/>
+            </svg>
+            回访随访
+          </div>
+        </div>
+      </div>
+
+      <!-- 增长运营：增长包才有 -->
+      <div class="nav-group" data-group="growth">
+        <button type="button" class="nav-group-head">
+          增长运营
+          <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="nav-group-body">
+          <div class="nav-item" data-page="miniapp" data-perm="miniapp:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="4" y="2" width="16" height="20" rx="2.5"/><path d="M9 18h6"/>
+            </svg>
+            小程序设置
+          </div>
+          <div class="nav-item" data-page="marketing" data-perm="marketing:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="8" width="18" height="13" rx="2"/>
+              <path d="M12 8v13M3 12h18M7.5 8C6 8 5 7 5 5.5S6 3 7.5 3C9.5 3 12 8 12 8s2.5-5 4.5-5S19 4 19 5.5 18 8 16.5 8"/>
+            </svg>
+            营销活动
+          </div>
+        </div>
+      </div>
+
+      <!-- 系统管理：账号、权限与审计 -->
+      <div class="nav-group" data-group="system">
+        <button type="button" class="nav-group-head">
+          系统管理
+          <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="nav-group-body">
+          <div class="nav-item" data-page="accounts" data-perm="account:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13A4 4 0 0 1 16 11"/>
+            </svg>
+            账号管理
+          </div>
+          <div class="nav-item" data-page="roles" data-perm="role:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            </svg>
+            角色权限
+          </div>
+          <div class="nav-item" data-page="menus" data-perm="menu:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>
+            </svg>
+            菜单管理
+          </div>
+          <div class="nav-item" data-page="audit" data-perm="audit:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <path d="M14 2v6h6M9 15h6M9 11h3"/>
+            </svg>
+            操作日志
+          </div>
+          <div class="nav-item" data-page="feedback" data-perm="feedback:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+            使用反馈
+          </div>
+          <div class="nav-item" data-page="tutorial" data-perm="tutorial:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>
+            </svg>
+            上手教程
+          </div>
+        </div>
+      </div>
+
+      <!-- 平台管理：仅平台管理员可见，商户账号天然没有这些权限 -->
+      <div class="nav-group" data-group="platform">
+        <button type="button" class="nav-group-head">
+          平台管理
+          <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="nav-group-body">
+          <div class="nav-item" data-page="merchants" data-perm="merchant:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/>
+            </svg>
+            商户管理
+          </div>
+          <div class="nav-item" data-page="stores" data-perm="store:admin">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 9h16l-1-5H5L4 9Zm1 0v11h14V9M9 20v-6h6v6"/>
+            </svg>
+            门店管理
+          </div>
+          <div class="nav-item" data-page="aiUsage" data-perm="aiusage:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/>
+            </svg>
+            AI 用量
+          </div>
+        </div>
+      </div>
+    </nav>
+
+    <div class="sidebar-footer">
+      <strong id="sideUserName">—</strong>
+      <span id="sideUserRole">—</span>
+      <button class="link-btn nav-only-mobile" type="button"
+              onclick="toggleNav(false);openPasswordModal()">修改密码</button>
+      <button class="link-btn nav-only-mobile" type="button"
+              onclick="toggleNav(false);logout()">退出登录</button>
+    </div>
+  </aside>
+  <div class="nav-backdrop" id="navBackdrop" onclick="toggleNav(false)"></div>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="nav-toggle" id="navToggle" type="button" onclick="toggleNav()" aria-label="打开菜单">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </button>
+        <span>当前门店</span>
+        <select class="store-select" id="storeSelect" onchange="switchStore()"></select>
+      </div>
+      <div class="topbar-right">
+        <button class="link-btn" id="aiAssistantBtn" data-perm="assistant:view" onclick="openAssistant()" title="AI 报表助理">AI 助理</button>
+        <button class="link-btn" onclick="openPasswordModal()">修改密码</button>
+        <div class="user-chip" onclick="logout()" title="点击退出登录">
+          <div class="avatar" id="avatarText">—</div>
+          <div class="user-meta">
+            <b id="topUserName">—</b>
+            <span id="topUserRole">—</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="content">
+      <div id="bannerSlot"></div>
+
+      <!-- 商户管理 -->
+      <section class="page" id="page-tutorial">
+        <div class="page-header">
+          <div>
+            <h1>上手教程</h1>
+            <p class="subtitle">7 步把系统用起来：从电话转进来，到每天看日报。跟着点一遍，之后就不用问了</p>
+          </div>
+          <button class="btn btn-ghost" onclick="resetTutorial()">从头开始</button>
+        </div>
+
+        <div class="tut-tabs" id="tutTabs">
+          <button class="tut-tab active" data-tab="guide" onclick="switchTutTab('guide')">上手引导</button>
+          <button class="tut-tab" data-tab="video" onclick="switchTutTab('video')">视频教程<span class="soon">预留</span></button>
+          <button class="tut-tab" data-tab="docs" onclick="switchTutTab('docs')">文档资料<span class="soon">预留</span></button>
+        </div>
+
+        <div id="tutPaneGuide">
+          <div class="tut-wrap">
+            <div class="tut-list" id="tutStepList"></div>
+            <div class="tut-detail" id="tutDetail"></div>
+          </div>
+        </div>
+
+        <div id="tutPaneVideo" style="display:none">
+          <div class="toolbar">
+            <span style="font-size:12.5px;color:var(--text-sub)">
+              建议按门店实际界面录屏：客户看自己的数据，比看通用演示更容易对上</span>
+            <div class="spacer"></div>
+            <button class="btn btn-ghost" onclick="tutReserved('上传演示视频')">上传视频</button>
+            <button class="btn btn-primary" onclick="tutReserved('批量上传视频')">批量上传</button>
+          </div>
+          <div class="video-grid" id="tutVideoGrid"></div>
+        </div>
+
+        <div id="tutPaneDocs" style="display:none">
+          <div class="toolbar">
+            <span style="font-size:12.5px;color:var(--text-sub)">
+              操作手册、话术模板、常见问题答复口径，上传后可直接发给店里</span>
+            <div class="spacer"></div>
+            <button class="btn btn-ghost" onclick="tutReserved('上传文档')">上传文档</button>
+            <button class="btn btn-primary" onclick="tutReserved('新建文档')">新建文档</button>
+          </div>
+          <div class="drop-zone">
+            <b>把文件拖到这里上传</b>
+            支持 PDF / Word / 图片，单个不超过 20MB；上传后可在下方列表管理<br>
+            <span class="tag tag-amber">入口已预留：后端上传接口接通后即可使用</span>
+          </div>
+          <div class="card">
+            <div class="tbl-wrap">
+              <table class="compact">
+                <thead>
+                  <tr><th>文档名称</th><th>类型</th><th>适用门店</th><th>上传人</th>
+                    <th>更新时间</th><th>操作</th></tr>
+                </thead>
+                <tbody id="tutDocBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-aiUsage">
+        <div class="page-header">
+          <div>
+            <h1>AI 用量</h1>
+            <p class="subtitle">按门店查看 AI 通话分钟、超量与订阅账单</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input id="aiUsageMonth" type="month" style="min-width:140px">
+            <button class="btn btn-ghost" onclick="loadAiUsage(true)">查询</button>
+            <button class="btn btn-primary" onclick="generateInvoices()">生成账单</button>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-head"><h3>门店用量</h3><span class="more">6 秒取整 · 不足 5 秒不计费</span></div>
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead>
+                <tr><th>门店</th><th>商户</th><th>套餐</th><th>包含分钟</th><th>已用</th>
+                  <th>超量</th><th>超量费</th><th>封顶</th><th>状态</th><th>操作</th></tr>
+              </thead>
+              <tbody id="aiUsageBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>订阅账单</h3><span class="more">月费 + AI 超量费；逾期 7 天暂停 AI</span></div>
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead>
+                <tr><th>门店</th><th>月份</th><th>月费</th><th>AI 费</th><th>合计</th>
+                  <th>到期日</th><th>状态</th><th>操作</th></tr>
+              </thead>
+              <tbody id="invoiceBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-merchants">
+        <div class="page-header">
+          <div>
+            <h1>商户管理</h1>
+            <p class="subtitle">一个商户 = 一份合同，下面挂多家门店。开通即生成管理员账号</p>
+          </div>
+          <button class="btn btn-primary" data-perm="merchant:manage" onclick="openMerchantModal()">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            开通商户
+          </button>
+        </div>
+        <div class="toolbar">
+          <input id="merchantKeyword" placeholder="搜索商户名 / 编号 / 联系人 / 电话"
+                 onkeydown="if(event.key==='Enter')loadMerchants()">
+          <button class="btn btn-ghost" onclick="loadMerchants()">搜索</button>
+          <div class="spacer"></div>
+          <button class="btn btn-ghost" onclick="loadMerchants()">刷新</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead>
+                <tr>
+                  <th>商户</th><th>编号</th><th>联系人</th><th>门店</th>
+                  <th>月费合计</th><th>服务期</th><th>状态</th><th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="merchantBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 门店管理 -->
+      <section class="page" id="page-stores">
+        <div class="page-header">
+          <div>
+            <h1>门店管理</h1>
+            <p class="subtitle">统一维护全部门店的号码、营业信息与服务状态；停用门店会自动关闭呼叫转移</p>
+          </div>
+          <button class="btn btn-primary" data-perm="store:manage" onclick="openStoreAdminModal()">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            新增门店
+          </button>
+        </div>
+        <div class="toolbar">
+          <input id="storeKeyword" placeholder="搜索门店 / 商户 / 公布号码 / 转移号码"
+                 onkeydown="if(event.key==='Enter')loadStores(true)">
+          <button class="btn btn-ghost" onclick="loadStores(true)">搜索</button>
+          <div class="spacer"></div>
+          <button class="btn btn-ghost" onclick="loadStores(true)">刷新</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead>
+                <tr>
+                  <th>门店</th><th>所属商户</th><th>公布号码</th><th>转移落地</th>
+                  <th>营业时间</th><th>服务状态</th><th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="storeAdminBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 小程序设置：增长包下发，未开通时患者端直接展示门店电话 -->
+      <section class="page" id="page-miniapp">
+        <div class="page-header">
+          <div>
+            <h1>小程序设置</h1>
+            <p class="subtitle">门店专属小程序入口；患者扫码后自动展示本店名称、地址、营业时间与电话</p>
+          </div>
+          <button class="btn btn-primary" data-perm="miniapp:manage" onclick="genMiniAppQr()">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            生成小程序码
+          </button>
+        </div>
+        <div id="miniAppStatusWrap"><div class="empty">加载中…</div></div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-title">门店入口 <span class="subtitle">左侧是小程序码，右侧是扫码后落地的页面参数</span></div>
+          <div class="mini-grid">
+            <div id="miniAppQrArea" class="empty">点击右上「生成小程序码」，患者扫码即可直接进入本店首页</div>
+            <div id="miniAppEntry" class="empty">加载中…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 营销活动：租户给患者小程序发代金券/积分 -->
+      <section class="page" id="page-marketing">
+        <div class="page-header">
+          <div>
+            <h1>营销活动</h1>
+            <p class="subtitle">代金券与积分活动；上线后患者小程序首页实时可见，领取后库存和记录自动回传</p>
+          </div>
+          <button class="btn btn-primary" data-perm="marketing:manage" onclick="openCampaignModal()">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            新建活动
+          </button>
+        </div>
+
+        <div class="info-grid" style="margin-bottom:16px">
+          <div class="info-item"><div class="k">活动总数</div><div class="v" id="marketingStatTotal">—</div></div>
+          <div class="info-item"><div class="k">进行中</div><div class="v" id="marketingStatActive">—</div></div>
+          <div class="info-item"><div class="k">累计领取</div><div class="v" id="marketingStatClaimed">—</div></div>
+          <div class="info-item"><div class="k">剩余库存</div><div class="v" id="marketingStatStock">—</div></div>
+        </div>
+
+        <div class="toolbar">
+          <input id="campaignKeyword" placeholder="搜索活动名称 / 编码 / 奖励"
+                 onkeydown="if(event.key==='Enter')loadMarketing()">
+          <select id="campaignStatus" onchange="loadMarketing()">
+            <option value="">全部状态</option>
+            <option value="1">上线中</option>
+            <option value="0">已下线</option>
+          </select>
+          <button class="btn btn-ghost" onclick="loadMarketing()">搜索</button>
+          <div class="spacer"></div>
+          <button class="btn btn-ghost" onclick="loadMarketing(true)">刷新</button>
+        </div>
+
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead>
+                <tr>
+                  <th>活动</th><th>奖励</th><th>发放进度</th>
+                  <th>活动时间</th><th>状态</th><th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="campaignBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="card-head"><h3>积分抵扣规则</h3><span class="more">门店自定义，收费时生效</span></div>
+          <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+            <div class="field" style="max-width:220px;margin:0">
+              <label>多少积分抵 1 元</label>
+              <input id="pointsRate" type="number" min="1" step="1" value="100">
+            </div>
+            <button class="btn btn-primary" data-perm="marketing:manage" onclick="savePointsRate()">保存比例</button>
+            <div class="field" style="max-width:220px;margin:0">
+              <label>分享奖励积分（每位新好友）</label>
+              <input id="shareRewardPoints" type="number" min="1" step="1" value="100">
+            </div>
+            <button class="btn btn-ghost" data-perm="marketing:manage" onclick="saveShareReward()">保存奖励</button>
+          </div>
+          <div class="field-hint" style="margin-top:8px">
+            例如 100 分 = 1 元；患者在小程序获得的积分，可在收费核算时抵扣，先扣代金券再扣积分。<br>
+            好友通过分享首次进入小程序，推荐人自动获得积分，流水记为「分享奖励」；同一好友在同一门店只奖励一次。
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="card-head"><h3>患者小程序联动</h3></div>
+          <div class="info-grid">
+            <div class="info-item"><div class="k">展示入口</div><div class="v">患者首页「到店有礼 / 分享推广」</div></div>
+            <div class="info-item"><div class="k">发放方式</div><div class="v">代金券 · 积分</div></div>
+            <div class="info-item"><div class="k">领取限制</div><div class="v">同一患者同一活动仅限 1 次</div></div>
+            <div class="info-item"><div class="k">库存同步</div><div class="v">领取即扣减，领完自动提示</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 商户详情 -->
+      <section class="page" id="page-detail">
+        <div class="page-header">
+          <div>
+            <h1 id="detailTitle">商户详情</h1>
+            <p class="subtitle" id="detailSub"></p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" onclick="backToMerchants()">返回列表</button>
+            <button class="btn btn-primary" data-perm="store:manage" onclick="openStoreModal()">加开门店</button>
+          </div>
+        </div>
+        <div class="info-grid" id="detailInfo"></div>
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-head">
+            <h3>订阅与菜单权限</h3>
+            <button class="btn btn-ghost btn-sm" data-perm="merchant:manage"
+                    onclick="openSubscriptionModal()">配置订阅</button>
+          </div>
+          <div class="info-grid" id="subscriptionInfo"></div>
+          <div class="module-chips" id="subscriptionModules"></div>
+          <div class="field-hint" style="margin-top:10px">
+            关闭「AI 电话接听」会立即关闭呼叫转移，来电回落到门店原号码；关闭其他模块后，对应菜单与接口同时不可用。
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-head"><h3>门店</h3><span class="more" id="storeCountHint"></span></div>
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead>
+                <tr><th>门店</th><th>公布号码</th><th>转移落地</th><th>电话去向</th>
+                  <th>月费</th><th>订阅 / AI 已用</th><th>服务状态</th></tr>
+              </thead>
+              <tbody id="storeBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>账号</h3>
+            <button class="btn btn-ghost btn-sm" data-perm="account:manage" onclick="openAccountModal()">开通账号</button>
+          </div>
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead>
+                <tr><th>登录名</th><th>姓名</th><th>角色</th><th>门店</th>
+                  <th>状态</th><th>最近登录</th><th>操作</th></tr>
+              </thead>
+              <tbody id="detailAccountBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 门店概览 -->
+      <section class="page" id="page-overview">
+        <div class="page-header">
+          <div>
+            <h1>门店概览</h1>
+            <p class="subtitle">本月到店与收费、门店档案、套餐结算与今日日报</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" id="ovRefresh" onclick="refreshOverview(this)">刷新</button>
+            <button class="btn btn-primary" data-perm="report:view" onclick="pushReport()">推送今日日报</button>
+          </div>
+        </div>
+
+        <!-- ① 本月运营：当月到店、复诊、预约与收费（老板每天最先看的四个数） -->
+        <div class="card" style="margin-bottom:18px">
+          <div class="card-head">
+            <h3>本月运营<span class="month-chip" id="monthLabel"></span></h3>
+            <span class="more" id="monthMore"></span>
+          </div>
+          <div class="usage-grid" id="monthGrid" style="margin-bottom:0"></div>
+          <div class="month-extra" id="monthExtra"></div>
+        </div>
+
+        <!-- ② 门店档案：营业信息（号码、时间、地址、停车、联系人） -->
+        <div class="card" style="margin-bottom:18px">
+          <div class="card-head"><h3>门店档案</h3><span class="more">营业信息 · 患者听到的号码与到店指引都来自这里</span></div>
+          <div class="info-grid" id="storeInfo" style="margin-bottom:0"></div>
+        </div>
+
+        <!-- ③ 套餐与额度 / 本期结算：付费信息与结算信息，金额仅店长可见 -->
+        <div class="grid-2" id="financeRow">
+          <div class="card">
+            <div class="card-head"><h3>套餐与额度</h3><span class="more" id="planMore"></span></div>
+            <div id="planBox" style="font-size:13px;color:var(--text-sub)">加载中…</div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>本期结算</h3><span class="more" id="billMore"></span></div>
+            <div id="billBox" style="font-size:13px;color:var(--text-sub)">加载中…</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3>今日日报</h3><span class="more" id="reportDate"></span></div>
+            <div id="reportBody" style="font-size:13px;color:var(--text-sub)">加载中…</div>
+            <div id="wxmpBar" style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border);font-size:12.5px;color:var(--text-sub)"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>电话去向</h3></div>
+            <div id="transferBox" style="font-size:13px"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 账号管理（当前门店） -->
+      <section class="page" id="page-calls">
+        <div class="page-header">
+          <div>
+            <h1>通话记录</h1>
+            <p class="subtitle">最近来电、意图与处理结果。AI 独立处理指未转人工的通话</p>
+          </div>
+          <button class="btn btn-ghost" onclick="loadCalls()">刷新</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>时间</th><th>来电</th><th>意图</th><th>状态</th>
+                <th>时长</th><th>降级</th><th>摘要</th></tr></thead>
+              <tbody id="callBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-kb">
+        <div class="page-header">
+          <div>
+            <h1>知识库</h1>
+            <p class="subtitle">结构化数据答不了的长尾问题走这里。答案含金额时必须与价目表一致，否则不播报</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" data-perm="kb:manage" onclick="openKbImport()">批量导入</button>
+            <button class="btn btn-primary" data-perm="kb:manage" onclick="openKbModal()">新增条目</button>
+          </div>
+        </div>
+        <div class="usage-grid" id="kbStats" style="margin-bottom:16px"></div>
+        <div class="toolbar">
+          <input id="kbKeyword" placeholder="搜索问题 / 关键词 / 答案"
+                 onkeydown="if(event.key==='Enter')loadKb()">
+          <select id="kbCategory" onchange="loadKb()" class="store-select">
+            <option value="">全部分类</option>
+            <option>价格</option><option>就诊须知</option><option>医保</option>
+            <option>术后护理</option><option>儿童</option><option>其他</option>
+          </select>
+          <button class="btn btn-ghost" onclick="loadKb()">搜索</button>
+          <div class="spacer"></div>
+          <button class="btn btn-ghost" onclick="loadKb()">刷新</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>问题</th><th>分类</th><th>关键词</th><th>命中</th>
+                <th>状态</th><th>操作</th></tr></thead>
+              <tbody id="kbBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-roles">
+        <div class="page-header">
+          <div>
+            <h1>角色权限</h1>
+            <p class="subtitle">权限点同时决定菜单可见性与接口权限。平台管理员为内置角色，不可修改</p>
+          </div>
+          <button class="btn btn-ghost" onclick="loadRoles()">刷新</button>
+        </div>
+        <div id="roleCards" class="role-grid"></div>
+      </section>
+
+      <section class="page" id="page-menus">
+        <div class="page-header">
+          <div>
+            <h1>菜单管理</h1>
+            <p class="subtitle">排序决定侧边栏顺序；隐藏后菜单从导航移除、按钮从前端隐藏。编码是鉴权依据，不允许修改</p>
+          </div>
+          <button class="btn btn-primary" data-perm="menu:manage" onclick="openMenuModal()">新增权限点</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>编码</th><th>名称</th><th>类型</th><th>路由</th>
+                <th>排序</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="menuBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-audit">
+        <div class="page-header">
+          <div>
+            <h1>操作日志</h1>
+            <p class="subtitle" id="auditSub">谁在什么时候对谁做了什么。平台可看全部，商户只看自己门店</p>
+          </div>
+          <button class="btn btn-ghost" onclick="loadAudit(true)">刷新</button>
+        </div>
+        <div class="toolbar">
+          <input id="auditKeyword" placeholder="操作人 / 目标 / 详情"
+                 onkeydown="if(event.key==='Enter')loadAudit(true)">
+          <input id="auditAction" placeholder="动作编码，如 ACCOUNT_CREATE"
+                 onkeydown="if(event.key==='Enter')loadAudit(true)">
+          <button class="btn btn-ghost" onclick="loadAudit(true)">查询</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>目标</th>
+                <th>结果</th><th>耗时</th><th>IP</th><th>详情</th></tr></thead>
+              <tbody id="auditBody"></tbody>
+            </table>
+          </div>
+          <!-- 分页条：总数由后端 count 给出，不靠"这一页满了"猜有没有下一页 -->
+          <div class="pager" id="auditPager"></div>
+        </div>
+      </section>
+
+      <!-- 使用反馈：商户提交并查看回复；平台运营跨门店查看并回复 -->
+      <section class="page" id="page-feedback">
+        <div class="page-header">
+          <div>
+            <h1>使用反馈</h1>
+            <p class="subtitle" id="feedbackSub">遇到问题或想要新功能，直接提交给运营，回复会显示在这里</p>
+          </div>
+          <button class="btn btn-ghost" onclick="loadFeedback(true)">刷新</button>
+        </div>
+
+        <div class="card" id="feedbackSubmitCard">
+          <div class="card-title">提交反馈</div>
+          <div class="field-row">
+            <div class="field">
+              <label>类型</label>
+              <select id="fbCategory">
+                <option>功能建议</option>
+                <option>使用问题</option>
+                <option>数据错误</option>
+                <option>其他</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>联系方式（选填）</label>
+              <input id="fbContact" placeholder="手机号或微信，方便运营追问">
+            </div>
+          </div>
+          <div class="field">
+            <label>反馈内容 *</label>
+            <textarea id="fbContent" rows="4" maxlength="2000"
+                      placeholder="描述你遇到的问题或希望改进的地方，越具体越好"></textarea>
+          </div>
+          <div style="display:flex;justify-content:flex-end">
+            <button class="btn btn-primary" data-perm="feedback:submit" onclick="submitFeedback()">提交反馈</button>
+          </div>
+        </div>
+
+        <div class="toolbar" id="feedbackOpsBar" style="display:none">
+          <select id="fbStatusFilter" onchange="loadFeedback(true)">
+            <option value="">全部状态</option>
+            <option value="PENDING">待处理</option>
+            <option value="REPLIED">已回复</option>
+          </select>
+          <span class="subtitle" id="feedbackCount"></span>
+        </div>
+
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead id="feedbackHead"></thead>
+              <tbody id="feedbackBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-accounts">
+        <div class="page-header">
+          <div>
+            <h1>账号管理</h1>
+            <p class="subtitle" id="accountsSub">本门店的登录账号。密码只显示一次，丢了需重置</p>
+          </div>
+          <button class="btn btn-primary" data-perm="account:manage" onclick="openAccountModal()">开通账号</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead>
+                <tr><th>登录名</th><th>姓名</th><th>角色</th><th>门店</th>
+                  <th>状态</th><th>最近登录</th><th>操作</th></tr>
+              </thead>
+              <tbody id="accountBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ v6 门诊诊疗闭环 ============ -->
+      <section class="page" id="page-workbench">
+        <div class="page-header">
+          <div>
+            <h1>今日工作</h1>
+            <p class="subtitle">候诊队列与当日经营数据，全部实时聚合自业务流水</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" id="wbRefresh" onclick="loadWorkbench(true)">刷新</button>
+            <button class="btn btn-primary" data-perm="clinic:patient:manage" onclick="openCheckIn()">登记到诊</button>
+          </div>
+        </div>
+        <div class="usage-grid" id="wbKpi" style="margin-bottom:16px"></div>
+        <div class="card">
+          <div class="card-title">今日候诊队列 <span id="wbDate" class="subtitle"></span></div>
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>患者</th><th>病历号</th><th>医生</th><th>诊室</th>
+                <th>状态</th><th>备注</th><th>到诊时间</th><th>操作</th></tr></thead>
+              <tbody id="wbQueueBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-title">今日预约 <span class="subtitle">含已到店与未到店；未到店可一键签到</span></div>
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>患者</th><th>病历号</th><th>时间</th><th>医生</th>
+                <th>到店状态</th><th>操作</th></tr></thead>
+              <tbody id="wbAppointmentBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-oralexams">
+        <div class="page-header">
+          <div>
+            <h1>口腔检查</h1>
+            <p class="subtitle">按牙位记录症状、严重程度与建议时间；牙位统一 FDI 编码，与病历、治疗计划共用</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" onclick="loadOralExams(true)">刷新</button>
+            <button class="btn btn-primary" data-perm="clinic:oralexam:manage" onclick="openOralExamModal()">新增检查</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <label class="filter-field"><span class="filter-label">患者</span>
+            <select id="oePatient" onchange="loadOralExams(true)"><option value="">全部患者</option></select></label>
+          <label class="filter-field"><span class="filter-label">牙位</span>
+            <input id="oeTooth" placeholder="如 36" onkeydown="if(event.key==='Enter')loadOralExams(true)"></label>
+          <button class="btn btn-ghost" onclick="loadOralExams(true)">查询</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>患者</th><th>检查日期</th><th>医生</th><th>健康程度</th>
+                <th>下次复查</th><th>逐牙发现</th><th>备注</th><th>操作</th></tr></thead>
+              <tbody id="oeBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-imaging">
+        <div class="page-header">
+          <div>
+            <h1>影像中心</h1>
+            <p class="subtitle">全景片 / 头颅侧位 / 口内照统一归档；阅片支持缩放与亮度对比度调整，可标注并书写诊断报告</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" onclick="loadImaging(true)">刷新</button>
+            <button class="btn btn-primary" data-perm="imaging:manage" onclick="openImagingUploadModal()">上传影像</button>
+          </div>
+        </div>
+        <div class="usage-grid" id="imagingStats" style="margin-bottom:16px"></div>
+        <div class="toolbar">
+          <label class="filter-field"><span class="filter-label">患者</span>
+            <select id="imPatient" onchange="loadImaging(true)"><option value="">全部患者</option></select></label>
+          <label class="filter-field"><span class="filter-label">类型</span>
+            <select id="imType" onchange="loadImaging(true)">
+              <option value="">全部类型</option>
+              <option value="PANORAMIC">全景片</option>
+              <option value="CEPH">头颅侧位片</option>
+              <option value="INTRAORAL">口内照</option>
+              <option value="PERIAPICAL">根尖片</option>
+              <option value="CBCT">CBCT</option>
+              <option value="OTHER">其他</option>
+            </select></label>
+          <label class="filter-field"><span class="filter-label">状态</span>
+            <select id="imStatus" onchange="loadImaging(true)">
+              <option value="">全部</option>
+              <option value="WAITING">待出报告</option>
+              <option value="REPORTED">已出报告</option>
+            </select></label>
+          <label class="filter-field"><span class="filter-label">患者/病历号</span>
+            <input id="imKeyword" placeholder="姓名 / 病历号 / 手机"
+              onkeydown="if(event.key==='Enter')loadImaging(true)"></label>
+          <button class="btn btn-ghost" onclick="loadImaging(true)">查询</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>缩略图</th><th>患者</th><th>病历号</th><th>类型</th>
+                <th>拍摄日期</th><th>部位</th><th>文件</th><th>报告</th><th>操作</th></tr></thead>
+              <tbody id="imBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-denture">
+        <div class="page-header">
+          <div>
+            <h1>技工加工</h1>
+            <p class="subtitle">义齿与技工单全流程：下单 → 制作 → 质检 → 物流 → 到货 → 试戴 → 完成，逾期与本月完成一屏可见</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="loadDenture(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="clinic:denture:manage" onclick="openVendorManager()">加工厂</button>
+            <button class="btn btn-ghost" data-perm="clinic:denture:manage" onclick="openPresetManager()">产品预设</button>
+            <button class="btn btn-primary" data-perm="clinic:denture:manage" onclick="openDentureOrderModal()">新建加工单</button>
+          </div>
+        </div>
+        <div class="usage-grid" id="dentureStats" style="margin-bottom:16px"></div>
+        <div class="toolbar">
+          <label class="filter-field"><span class="filter-label">患者</span>
+            <select id="dtPatient" onchange="loadDenture(true)"><option value="">全部患者</option></select></label>
+          <label class="filter-field"><span class="filter-label">状态</span>
+            <select id="dtStatus" onchange="loadDenture(true)">
+              <option value="">全部</option>
+              <option value="ORDERED">已下单</option>
+              <option value="PROCESSING">制作中</option>
+              <option value="QC">质检中</option>
+              <option value="SHIPPING">物流中</option>
+              <option value="ARRIVED">已到货</option>
+              <option value="TRIED">已试戴</option>
+              <option value="COMPLETED">已完成</option>
+              <option value="CANCELLED">已取消</option>
+            </select></label>
+          <label class="filter-field"><span class="filter-label">加工厂</span>
+            <select id="dtVendor" onchange="loadDenture(true)"><option value="">全部加工厂</option></select></label>
+          <label class="filter-field"><span class="filter-label">患者/单号</span>
+            <input id="dtKeyword" placeholder="姓名 / 病历号 / 手机"
+              onkeydown="if(event.key==='Enter')loadDenture(true)"></label>
+          <button class="btn btn-ghost" onclick="loadDenture(true)">查询</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>单号</th><th>患者</th><th>产品</th><th>牙位</th><th>数量</th>
+                <th>加工厂</th><th>下单</th><th>预计交付</th><th>金额</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="dtBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-infection">
+        <div class="page-header">
+          <div>
+            <h1>感控与设备</h1>
+            <p class="subtitle">消毒灭菌批次与生物监测、医疗废物交接台账、设备保修与保养提醒，一页闭环</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="loadInfection(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="clinic:infection:manage" onclick="openEquipmentModal()">登记设备</button>
+            <button class="btn btn-ghost" data-perm="clinic:infection:manage" onclick="openDisinfectionModal()">消毒登记</button>
+            <button class="btn btn-ghost" data-perm="clinic:infection:manage" onclick="openWasteModal()">医废登记</button>
+          </div>
+        </div>
+        <div class="usage-grid" id="infectionStats" style="margin-bottom:16px"></div>
+        <div class="toolbar" id="infectionTabs">
+          <button class="btn btn-primary" id="infTabDisinfection" onclick="switchInfTab('disinfection')">消毒灭菌</button>
+          <button class="btn btn-ghost" id="infTabWaste" onclick="switchInfTab('waste')">医疗废物</button>
+          <button class="btn btn-ghost" id="infTabEquipment" onclick="switchInfTab('equipment')">设备台账</button>
+        </div>
+        <div class="card" id="infPanelDisinfection">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>批次号</th><th>方式</th><th>灭菌设备</th><th>开始时间</th><th>时长</th>
+                <th>包数</th><th>温度</th><th>监测</th><th>操作人</th><th>操作</th></tr></thead>
+              <tbody id="infDisinfectionBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card" id="infPanelWaste" style="display:none">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>日期</th><th>类别</th><th>重量(kg)</th><th>袋数</th><th>锐器盒</th>
+                <th>交接人</th><th>回收单位</th><th>联单号</th><th>操作</th></tr></thead>
+              <tbody id="infWasteBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card" id="infPanelEquipment" style="display:none">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>设备</th><th>分类</th><th>型号</th><th>机身编号</th><th>位置</th>
+                <th>责任人</th><th>保修到期</th><th>下次保养</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="infEquipmentBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-message">
+        <div class="page-header">
+          <div>
+            <h1>消息触达</h1>
+            <p class="subtitle">预约提醒、复查、生日关怀一站群发；短信 / 微信 / 站内信统一留痕，失败原因看得见</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="loadMessages(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="clinic:message:manage" onclick="openMessageTemplateManager()">模板管理</button>
+            <button class="btn btn-primary" data-perm="clinic:message:manage" onclick="openSendMessageModal()">发送消息</button>
+          </div>
+        </div>
+        <div class="usage-grid" id="messageStats" style="margin-bottom:16px"></div>
+        <div class="toolbar">
+          <label class="filter-field"><span class="filter-label">患者</span>
+            <select id="msgPatient" onchange="loadMessages(true)"><option value="">全部患者</option></select></label>
+          <label class="filter-field"><span class="filter-label">渠道</span>
+            <select id="msgChannel" onchange="loadMessages(true)">
+              <option value="">全部渠道</option>
+              <option value="SMS">短信</option>
+              <option value="WECHAT">微信</option>
+              <option value="INAPP">站内信</option>
+            </select></label>
+          <label class="filter-field"><span class="filter-label">状态</span>
+            <select id="msgStatus" onchange="loadMessages(true)">
+              <option value="">全部</option>
+              <option value="SENT">已发送</option>
+              <option value="READ">已读</option>
+              <option value="FAILED">发送失败</option>
+            </select></label>
+          <label class="filter-field"><span class="filter-label">患者/内容</span>
+            <input id="msgKeyword" placeholder="姓名 / 手机号 / 内容"
+              onkeydown="if(event.key==='Enter')loadMessages(true)"></label>
+          <button class="btn btn-ghost" onclick="loadMessages(true)">查询</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>时间</th><th>患者</th><th>手机号</th><th>渠道</th><th>标题</th>
+                <th>内容</th><th>状态</th><th>说明</th><th>操作</th></tr></thead>
+              <tbody id="msgBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-backup">
+        <div class="page-header">
+          <div>
+            <h1>备份中心</h1>
+            <p class="subtitle">备份文件拷走即可完整还原本门店业务数据；还原前自动留一份，出问题能退回</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="loadBackup(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="clinic:backup:manage" onclick="openRestoreModal()">从备份还原</button>
+            <button class="btn btn-primary" data-perm="clinic:backup:manage" onclick="runBackup()">立即备份</button>
+          </div>
+        </div>
+        <div class="usage-grid" id="backupStats" style="margin-bottom:16px"></div>
+        <div class="card" style="padding:16px;margin-bottom:16px">
+          <div class="field-row" style="align-items:flex-end">
+            <div class="field" style="flex:2"><label>备份目录（留空用默认目录，支持任意本地盘/挂载盘）</label>
+              <input id="bkDir" placeholder="例如 D:\chiyu-backups"></div>
+            <div class="field"><label>保留天数（0=永久）</label>
+              <input id="bkKeep" type="number" min="0" max="3650" value="30"></div>
+            <div class="field"><label>还原前自动备份</label>
+              <input id="bkAuto" type="checkbox" checked></div>
+            <div class="field"><label>每日 02:30 自动备份</label>
+              <input id="bkAutoDaily" type="checkbox" checked></div>
+            <button class="btn btn-primary" type="button" style="margin-bottom:14px"
+              data-perm="clinic:backup:manage" onclick="saveBackupConfig()">保存配置</button>
+          </div>
+          <div class="field-hint" id="bkDirHint"></div>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>时间</th><th>编号</th><th>方式</th><th>文件</th><th>大小</th>
+                <th>表数</th><th>行数</th><th>状态</th><th>说明</th><th>操作</th></tr></thead>
+              <tbody id="bkBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-consult">
+        <div class="page-header">
+          <div>
+            <h1>咨询与转介</h1>
+            <p class="subtitle">在线咨询有人接、有回复、能一键转成到店档案；患者转介成交自动给介绍人发积分</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="loadConsult(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="clinic:consult:manage" onclick="openReferralModal()">登记转介</button>
+            <button class="btn btn-primary" data-perm="clinic:consult:manage" onclick="openConsultModal()">新建咨询</button>
+          </div>
+        </div>
+        <div class="usage-grid" id="consultStats" style="margin-bottom:16px"></div>
+        <div class="tabs" style="display:flex;gap:8px;margin-bottom:12px">
+          <button class="btn btn-primary" id="consultTabSession" onclick="switchConsultTab('session')">在线咨询</button>
+          <button class="btn btn-ghost" id="consultTabReferral" onclick="switchConsultTab('referral')">患者转介</button>
+        </div>
+        <div id="consultPanelSession">
+          <div class="toolbar">
+            <label class="filter-field"><span class="filter-label">状态</span>
+              <select id="csStatus" onchange="loadConsult(true)">
+                <option value="">全部</option><option value="NEW">待接待</option>
+                <option value="CLAIMED">接待中</option><option value="CONVERTED">已转化</option>
+                <option value="CLOSED">已关闭</option><option value="INVALID">无效</option>
+              </select></label>
+            <label class="filter-field"><span class="filter-label">患者/内容</span>
+              <input id="csKeyword" placeholder="姓名 / 手机号 / 诉求" onkeydown="if(event.key==='Enter')loadConsult(true)"></label>
+            <button class="btn btn-ghost" onclick="loadConsult(true)">查询</button>
+          </div>
+          <div class="card"><div class="tbl-wrap"><table class="compact">
+            <thead><tr><th>时间</th><th>患者</th><th>手机号</th><th>渠道</th><th>意向项目</th>
+              <th>诉求</th><th>状态</th><th>接待人</th><th>操作</th></tr></thead>
+            <tbody id="consultBody"></tbody>
+          </table></div></div>
+        </div>
+        <div id="consultPanelReferral" style="display:none">
+          <div class="toolbar">
+            <label class="filter-field"><span class="filter-label">状态</span>
+              <select id="rfStatus" onchange="loadConsult(true)">
+                <option value="">全部</option><option value="PENDING">待跟进</option>
+                <option value="ARRIVED">已到店</option><option value="CONVERTED">已成交</option>
+                <option value="EXPIRED">已过期</option><option value="CANCELLED">已取消</option>
+              </select></label>
+            <label class="filter-field"><span class="filter-label">介绍人/被介绍人</span>
+              <input id="rfKeyword" placeholder="姓名 / 手机号" onkeydown="if(event.key==='Enter')loadConsult(true)"></label>
+            <button class="btn btn-ghost" onclick="loadConsult(true)">查询</button>
+          </div>
+          <div class="card"><div class="tbl-wrap"><table class="compact">
+            <thead><tr><th>时间</th><th>编号</th><th>类型</th><th>介绍人</th><th>被介绍人</th>
+              <th>状态</th><th>奖励</th><th>说明</th><th>操作</th></tr></thead>
+            <tbody id="referralBody"></tbody>
+          </table></div></div>
+        </div>
+      </section>
+
+      <section class="page" id="page-attendance">
+        <div class="page-header">
+          <div>
+            <h1>考勤排班</h1>
+            <p class="subtitle">排班表一眼看清谁上什么班；打卡按当天排班算迟到早退，缺卡单独提示</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="loadAttendance(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="clinic:attendance:manage" onclick="openBatchScheduleModal()">批量排班</button>
+            <button class="btn btn-primary" data-perm="clinic:attendance:manage" onclick="openEmployeeModal()">新增员工</button>
+          </div>
+        </div>
+        <div class="usage-grid" id="attStats" style="margin-bottom:16px"></div>
+        <div style="display:flex;gap:8px;margin-bottom:12px">
+          <button class="btn btn-primary" id="attTabSchedule" onclick="switchAttTab('schedule')">排班表</button>
+          <button class="btn btn-ghost" id="attTabRecord" onclick="switchAttTab('record')">考勤记录</button>
+          <button class="btn btn-ghost" id="attTabEmployee" onclick="switchAttTab('employee')">员工档案</button>
+        </div>
+
+        <div id="attPanelSchedule">
+          <div class="toolbar">
+            <label class="filter-field"><span class="filter-label">月份</span>
+              <input id="attMonth" type="month" onchange="loadAttendance(true)"></label>
+            <span class="field-hint">点空白格可单独排班；已有班次可查看或删除（历史班次不可删）</span>
+          </div>
+          <div class="card"><div class="tbl-wrap" id="attMatrix"></div></div>
+        </div>
+
+        <div id="attPanelRecord" style="display:none">
+          <div class="toolbar">
+            <label class="filter-field"><span class="filter-label">日期</span>
+              <input id="attDate" type="date" onchange="loadAttendance(true)"></label>
+            <label class="filter-field"><span class="filter-label">员工</span>
+              <select id="attEmpFilter" onchange="loadAttendance(true)"><option value="">全部员工</option></select></label>
+            <label class="filter-field"><span class="filter-label">状态</span>
+              <select id="attStatus" onchange="loadAttendance(true)">
+                <option value="">全部</option><option value="NORMAL">正常</option>
+                <option value="LATE">迟到</option><option value="EARLY">早退</option>
+                <option value="LATE_EARLY">迟到且早退</option><option value="ABSENT">缺勤</option>
+                <option value="LEAVE">请假</option><option value="MANUAL">补录</option>
+              </select></label>
+            <button class="btn btn-ghost" onclick="loadAttendance(true)">查询</button>
+            <div style="flex:1"></div>
+            <select id="attClockEmp" style="max-width:180px"></select>
+            <button class="btn btn-primary" data-perm="clinic:attendance:manage" onclick="doClock('in')">上班打卡</button>
+            <button class="btn btn-ghost" data-perm="clinic:attendance:manage" onclick="doClock('out')">下班打卡</button>
+            <button class="btn btn-ghost" data-perm="clinic:attendance:manage" onclick="openManualAttendance()">补录</button>
+          </div>
+          <div class="card"><div class="tbl-wrap"><table class="compact">
+            <thead><tr><th>日期</th><th>员工</th><th>上班</th><th>下班</th><th>状态</th>
+              <th>迟到(分)</th><th>早退(分)</th><th>工时</th><th>来源</th><th>备注</th></tr></thead>
+            <tbody id="attBody"></tbody>
+          </table></div></div>
+        </div>
+
+        <div id="attPanelEmployee" style="display:none">
+          <div class="card"><div class="tbl-wrap"><table class="compact">
+            <thead><tr><th>工号</th><th>姓名</th><th>岗位</th><th>部门</th><th>手机号</th>
+              <th>入职日期</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="empBody"></tbody>
+          </table></div></div>
+        </div>
+      </section>
+
+      <section class="page" id="page-template">
+        <div class="page-header">
+          <div>
+            <h1>价目与模板</h1>
+            <p class="subtitle">医保价目、收费组合与打印票据模板统一维护，组合金额由系统按明细重算</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="loadTemplate(true)">刷新</button>
+            <button class="btn btn-ghost" id="tplAddItem" data-perm="clinic:template:manage" onclick="openChargeItemModal()">新增价目</button>
+            <button class="btn btn-ghost" id="tplAddCombo" data-perm="clinic:template:manage" onclick="openComboModal()" style="display:none">新增组合</button>
+            <button class="btn btn-primary" id="tplAddPrint" data-perm="clinic:template:manage" onclick="openPrintModal()" style="display:none">新增模板</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:12px">
+          <button class="btn btn-primary" id="tplTabCharge" onclick="switchTemplateTab('charge')">医保价目</button>
+          <button class="btn btn-ghost" id="tplTabCombo" onclick="switchTemplateTab('combo')">收费组合</button>
+          <button class="btn btn-ghost" id="tplTabPrint" onclick="switchTemplateTab('print')">打印模板</button>
+        </div>
+
+        <div id="tplPanelCharge">
+          <div class="toolbar">
+            <label class="filter-field"><span class="filter-label">关键字</span>
+              <input id="ciKeyword" placeholder="编码 / 名称 / 分类" onkeydown="if(event.key==='Enter')loadTemplate(true)"></label>
+            <label class="filter-field"><span class="filter-label">医保类别</span>
+              <select id="ciInsurance" onchange="loadTemplate(true)"><option value="">全部</option>
+                <option value="甲类">甲类</option><option value="乙类">乙类</option><option value="自费">自费</option></select></label>
+            <label class="filter-field"><span class="filter-label">状态</span>
+              <select id="ciEnabled" onchange="loadTemplate(true)"><option value="">全部</option>
+                <option value="true">启用</option><option value="false">停用</option></select></label>
+            <button class="btn btn-ghost" onclick="loadTemplate(true)">查询</button>
+          </div>
+          <div class="card"><div class="tbl-wrap"><table class="compact">
+            <thead><tr><th>编码</th><th>名称</th><th>分类</th><th>医保</th><th>单位</th>
+              <th>门诊价</th><th>医保价1</th><th>限价</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="chargeBody"></tbody>
+          </table></div></div>
+        </div>
+
+        <div id="tplPanelCombo" style="display:none">
+          <div class="toolbar">
+            <label class="filter-field"><span class="filter-label">关键字</span>
+              <input id="cbKeyword" placeholder="名称 / 分类" onkeydown="if(event.key==='Enter')loadTemplate(true)"></label>
+            <label class="filter-field"><span class="filter-label">状态</span>
+              <select id="cbEnabled" onchange="loadTemplate(true)"><option value="">全部</option>
+                <option value="true">启用</option><option value="false">停用</option></select></label>
+            <button class="btn btn-ghost" onclick="loadTemplate(true)">查询</button>
+          </div>
+          <div class="card"><div class="tbl-wrap"><table class="compact">
+            <thead><tr><th>名称</th><th>分类</th><th>明细</th><th>合计金额</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="comboBody"></tbody>
+          </table></div></div>
+        </div>
+
+        <div id="tplPanelPrint" style="display:none">
+          <div class="toolbar">
+            <label class="filter-field"><span class="filter-label">类型</span>
+              <select id="ptType" onchange="loadTemplate(true)">
+                <option value="">全部</option><option value="receipt">收费票据</option>
+                <option value="medical_record">病历</option><option value="treatment">治疗单</option>
+                <option value="prescription">处方</option><option value="consent">知情同意书</option>
+                <option value="appointment">预约单</option><option value="imaging_report">检查报告</option>
+              </select></label>
+            <button class="btn btn-ghost" onclick="loadTemplate(true)">查询</button>
+          </div>
+          <div class="card"><div class="tbl-wrap"><table class="compact">
+            <thead><tr><th>名称</th><th>类型</th><th>纸张</th><th>默认</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="printBody"></tbody>
+          </table></div></div>
+        </div>
+      </section>
+
+      <section class="page" id="page-voice">
+        <div class="page-header">
+          <div>
+            <h1>语音助手</h1>
+            <p class="subtitle">牙科热词 + 浏览器语音速记：口述病历自动转文字，命中热词一键统计</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="loadVoice(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="clinic:voice:manage" onclick="openHotwordImport()">批量导入</button>
+            <button class="btn btn-primary" data-perm="clinic:voice:manage" onclick="openHotwordModal()">新增热词</button>
+          </div>
+        </div>
+        <div class="usage-grid" id="voiceStats" style="margin-bottom:16px"></div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start">
+          <div class="card" style="padding:16px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <b>语音速记</b>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-primary" id="voiceMicBtn" onclick="toggleVoice()">开始录音</button>
+                <button class="btn btn-ghost" onclick="matchVoiceHotwords(true)">识别热词</button>
+                <button class="btn btn-ghost" onclick="copyVoiceText()">复制文本</button>
+              </div>
+            </div>
+            <div class="field-hint" id="voiceHint">点击「开始录音」，用普通话口述病情；浏览器不支持时会提示改用文字输入。</div>
+            <textarea id="voiceText" rows="10" placeholder="语音转写结果会出现在这里，也可以直接粘贴/手输文字后点「识别热词」"></textarea>
+            <div id="voiceHits" style="margin-top:8px"></div>
+          </div>
+
+          <div class="card" style="padding:16px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+              <b style="margin-right:auto">热词库</b>
+              <select id="hwCategory" onchange="loadVoice(true)"><option value="">全部分类</option></select>
+              <input id="hwKeyword" placeholder="搜索热词" style="width:140px" onkeydown="if(event.key==='Enter')loadVoice(true)">
+              <button class="btn btn-ghost" onclick="loadVoice(true)">查询</button>
+            </div>
+            <div id="hwCategoryChips" style="margin-bottom:8px"></div>
+            <div class="tbl-wrap" style="max-height:430px;overflow:auto"><table class="compact">
+              <thead><tr><th>热词</th><th>分类</th><th>命中</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="hwBody"></tbody>
+            </table></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-consents">
+        <div class="page-header">
+          <div>
+            <h1>知情同意书</h1>
+            <p class="subtitle">内置模板按门店初始化；签署时快照正文，作废留痕不物理删除</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" onclick="loadConsents(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="clinic:consent:manage" onclick="openConsentTemplateModal()">新建模板</button>
+            <button class="btn btn-primary" data-perm="clinic:consent:manage" onclick="openConsentSignModal()">签署同意书</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">模板库</div>
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>模板</th><th>分类</th><th>来源</th><th>正文预览</th><th>操作</th></tr></thead>
+              <tbody id="consentTemplateBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-title">已签署文书</div>
+          <div class="toolbar">
+            <label class="filter-field"><span class="filter-label">患者</span>
+              <select id="consentPatient" onchange="loadConsentDocs(true)"><option value="">全部患者</option></select></label>
+          </div>
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>患者</th><th>模板</th><th>签署人</th><th>方式</th>
+                <th>签署时间</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="consentDocBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-patients">
+        <div class="page-header">
+          <div>
+            <h1>患者档案</h1>
+            <p class="subtitle">按门店隔离的诊疗档案；删除进回收站，合并会一并迁移历史病历与账单</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" data-perm="clinic:patient:manage" onclick="openTagManager()">标签管理</button>
+            <button class="btn btn-ghost" data-perm="clinic:patient:manage" onclick="openClinicImport('patients')">批量导入</button>
+            <button class="btn btn-primary" data-perm="clinic:patient:manage" onclick="openPatientModal()">新建档案</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <label class="filter-field">
+            <span class="filter-label">关键词</span>
+            <input id="ptKeyword" placeholder="姓名 / 病历号 / 手机号"
+                   onkeydown="if(event.key==='Enter')loadPatients(true)">
+          </label>
+          <label class="check-field" title="勾选后显示已删除的患者，可在此恢复">
+            <input type="checkbox" id="ptDeleted" onchange="loadPatients(true)">
+            显示回收站患者
+          </label>
+          <button class="btn btn-ghost" onclick="loadPatients(true)">搜索</button>
+          <button type="button" class="reset-link" onclick="resetPatientFilters()">重置</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>姓名</th><th>病历号</th><th>手机</th><th>性别/生日</th>
+                <th>标签</th><th>来源</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="patientBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-records">
+        <div class="page-header">
+          <div>
+            <h1>电子病历</h1>
+            <p class="subtitle">草稿可修改；定稿后锁定，只能作废。处置明细由服务端重算金额</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" data-perm="clinic:record:manage" onclick="openClinicImport('records')">批量导入</button>
+            <button class="btn btn-primary" data-perm="clinic:record:manage" onclick="openRecordModal()">书写病历</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <select id="recPatient" class="store-select" onchange="loadRecords(true)">
+            <option value="">全部患者</option>
+          </select>
+          <select id="recStatus" class="store-select" onchange="loadRecords(true)">
+            <option value="">全部状态</option>
+            <option value="DRAFT">草稿</option>
+            <option value="FINAL">已定稿</option>
+            <option value="VOID">已作废</option>
+          </select>
+          <input id="recTooth" class="store-select" style="width:130px" placeholder="牙位，如 36"
+                 onchange="loadRecords(true)" title="按 FDI 牙位追溯：填入 36 只看与左下第一磨牙相关的病历">
+          <input id="recKeyword" class="store-select" style="width:180px" placeholder="患者姓名 / 病历号 / 主诉"
+                 onkeydown="if(event.key==='Enter')loadRecords(true)">
+          <button class="btn btn-ghost" onclick="loadRecords(true)">搜索</button>
+          <button class="btn btn-ghost" onclick="loadRecords(true)">刷新</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>病历号</th><th>患者</th><th>就诊日期</th><th>医生</th>
+                <th>患牙</th><th>主诉</th><th>诊断</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="recordBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-plans">
+        <div class="page-header">
+          <div>
+            <h1>治疗计划</h1>
+            <p class="subtitle">种植 / 正畸等疗程方案：多阶段、多牙位、分期收款；核销必须关联真实收费单</p>
+          </div>
+          <button class="btn btn-primary" data-perm="clinic:plan:manage" onclick="openPlanModal()">新建方案</button>
+        </div>
+        <div class="toolbar">
+          <select id="planPatient" class="store-select" onchange="loadPlans(true)">
+            <option value="">全部患者</option>
+          </select>
+          <select id="planStatus" class="store-select" onchange="loadPlans(true)">
+            <option value="">全部状态</option>
+            <option value="DRAFT">草稿</option>
+            <option value="ACTIVE">进行中</option>
+            <option value="COMPLETED">已完成</option>
+            <option value="CANCELLED">已取消</option>
+          </select>
+          <button class="btn btn-ghost" onclick="loadPlans(true)">刷新</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>方案编号</th><th>患者</th><th>方案名称</th><th>患牙</th>
+                <th>总价</th><th>已收</th><th>阶段</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="planBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-bills">
+        <div class="page-header">
+          <div>
+            <h1>收费管理</h1>
+            <p class="subtitle">金额以收退款流水为唯一口径；收款不超应收，退款不超净已收</p>
+          </div>
+          <button class="btn btn-primary" data-perm="clinic:bill:manage" onclick="openBillModal()">手工开单</button>
+        </div>
+        <div class="toolbar">
+          <select id="billStatus" class="store-select" onchange="loadBills(true)">
+            <option value="">全部状态</option>
+            <option value="UNPAID">未收款</option>
+            <option value="PARTIAL">部分收款</option>
+            <option value="PAID">已结清</option>
+            <option value="REFUNDED">已退款</option>
+            <option value="VOID">已作废</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap">
+            <input type="checkbox" id="billUnpaid" onchange="loadBills(true)"> 仅看欠费
+          </label>
+          <button class="btn btn-ghost" onclick="loadBills(true)">刷新</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>单号</th><th>患者</th><th class="num">应收</th><th class="num">已收</th>
+                <th class="num">已退</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead>
+              <tbody id="billBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-schedule">
+        <div class="page-header">
+          <div>
+            <h1>预约排班</h1>
+            <p class="subtitle">管理门店所有患者的预约日程；改约不覆盖原单，全程留痕</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" onclick="loadSchedule(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="ops:schedule:view" onclick="openDoctorManager()">医生管理</button>
+            <button class="btn btn-ghost" data-perm="ops:schedule:manage" onclick="openShiftModal()">新增排班</button>
+            <button class="btn btn-primary" data-perm="ops:schedule:manage" onclick="openAppointmentModal()">+ 新增预约</button>
+          </div>
+        </div>
+
+        <div class="sched-legend">
+          <span><i class="dot dot-booked"></i>已预约</span>
+          <span><i class="dot dot-arrived"></i>已到店</span>
+          <span><i class="dot dot-done"></i>已完成</span>
+          <span><i class="dot dot-cancel"></i>已取消 / 未到店</span>
+          <span><i class="dot dot-free"></i>可约（点空白直接建单）</span>
+        </div>
+
+        <div class="sched-stats">
+          <div class="sched-stat"><div class="label">全部预约</div><div class="value" id="statAll">0</div><div class="foot">当日</div></div>
+          <div class="sched-stat blue"><div class="label">待到店</div><div class="value" id="statBooked">0</div><div class="foot">已确认，等患者上门</div></div>
+          <div class="sched-stat amber"><div class="label">已到店</div><div class="value" id="statArrived">0</div><div class="foot">候诊中</div></div>
+          <div class="sched-stat green"><div class="label">已完成</div><div class="value" id="statDone">0</div><div class="foot">诊疗结束</div></div>
+          <div class="sched-stat gray"><div class="label">已取消 / 未到</div><div class="value" id="statCancel">0</div><div class="foot">需回访跟进</div></div>
+        </div>
+
+        <div class="sched-views">
+          <button class="tab active" id="schedTabDay" onclick="switchSchedView('day')">日历视图</button>
+          <button class="tab" id="schedTabList" onclick="switchSchedView('list')">列表视图</button>
+          <button class="tab" id="schedTabShift" onclick="switchSchedView('shift')">号格与排班</button>
+          <div class="sched-views-tools">
+            <input type="date" id="schedDate" class="store-select" onchange="schedPickDate(this.value)">
+            <select id="schedDoctor" class="store-select" onchange="loadSchedule(true)"><option value="">全部医生</option></select>
+            <button class="btn btn-ghost" onclick="exportSchedCsv()">导出当日</button>
+          </div>
+        </div>
+
+        <!-- 日视图：左月历选日 + 右时间轴（30 分钟粒度） -->
+        <div class="sched-day" id="schedDayView">
+          <aside class="sched-cal">
+            <header>
+              <button onclick="schedMonth(-1)" title="上一月">‹</button>
+              <b id="schedMonthLabel">—</b>
+              <button onclick="schedMonth(1)" title="下一月">›</button>
+              <button class="sched-today-btn" onclick="schedToday()">今天</button>
+            </header>
+            <div class="sched-week"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+            <div class="sched-days" id="schedCalGrid"></div>
+            <footer>
+              <span>本月预约 <b id="schedMonthCount">0</b> 条</span>
+              <span id="schedMonthDays">—</span>
+            </footer>
+          </aside>
+          <div class="sched-tl-card">
+            <div class="sched-tl-head">
+              <b id="schedDayTitle">—</b>
+              <span class="tag tag-green" id="schedTodayTag" style="display:none">今天</span>
+              <span class="hint">点空白时段直接建预约，点卡片看详情与到诊操作</span>
+            </div>
+            <div class="sched-tl" id="schedTimeline"></div>
+          </div>
+        </div>
+
+        <!-- 列表视图 -->
+        <div class="card" id="schedListView" style="display:none">
+          <div class="card-title">当日预约明细 <span class="subtitle">按时间排序，可直接改约、签到、取消</span></div>
+          <div class="tbl-wrap">
+            <table class="compact"><thead><tr><th>时间</th><th>患者</th><th>电话</th><th>医生</th><th>项目</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="scheduleApptBody"></tbody></table>
+          </div>
+        </div>
+
+        <!-- 号格与排班 -->
+        <div id="schedShiftView" style="display:none">
+          <div class="card">
+            <div class="card-title">号格日历 <span class="subtitle">绿色为可约时段，点时段直接建预约</span></div>
+            <div class="tbl-wrap">
+              <table class="compact"><thead><tr><th>医生</th><th>时段</th></tr></thead>
+                <tbody id="scheduleCalBody"></tbody></table>
+            </div>
+          </div>
+          <div class="card" style="margin-top:16px">
+            <div class="card-title">排班列表 <span class="subtitle">按日期与医生查看已新增班次</span></div>
+            <div class="tbl-wrap">
+              <table class="compact"><thead><tr><th>日期</th><th>医生</th><th>出诊时段</th><th>号长</th><th>状态</th></tr></thead>
+                <tbody id="shiftListBody"></tbody></table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-followups">
+        <div class="page-header">
+          <div>
+            <h1>回访随访</h1>
+            <p class="subtitle">按治疗项目自动生成回访任务；AI_CALL 通道即 AI 外呼队列</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" onclick="loadFollowups(true)">刷新</button>
+            <button class="btn btn-primary" data-perm="ops:followup:manage" onclick="openFollowUpModal()">新建回访</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <select id="fuStatus" class="store-select" onchange="loadFollowups(true)">
+            <option value="">全部状态</option><option value="PENDING">待回访</option>
+            <option value="DONE">已完成</option><option value="CANCELLED">已取消</option>
+          </select>
+          <select id="fuChannel" class="store-select" onchange="loadFollowups(true)">
+            <option value="">全部渠道</option><option value="PHONE">人工电话</option>
+            <option value="AI_CALL">AI 外呼</option><option value="WECHAT">微信</option>
+          </select>
+          <input type="text" id="popupPhone" class="store-select" placeholder="来电号码，查弹屏"
+                 onkeydown="if(event.key==='Enter')showPopup()">
+          <button class="btn btn-ghost" onclick="showPopup()">来电弹屏</button>
+        </div>
+        <div id="popupResult"></div>
+        <div class="card">
+          <div class="card-title">回访任务</div>
+          <div class="tbl-wrap">
+            <table class="compact"><thead><tr><th>患者</th><th>项目</th><th>应回访日</th><th>渠道</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="followupBody"></tbody></table>
+          </div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-title">生成规则</div>
+          <div class="tbl-wrap">
+            <table class="compact"><thead><tr><th>项目关键字</th><th>就诊后天数</th><th>渠道</th><th>话术</th><th>操作</th></tr></thead>
+              <tbody id="followupRuleBody"></tbody></table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-finance">
+        <div class="page-header">
+          <div>
+            <h1>对账报表</h1>
+            <p class="subtitle">净收入 = 收款 − 退款；欠费 = 应收 − 净已收，口径与收费页一致</p>
+          </div>
+          <button class="btn btn-ghost" onclick="loadFinance(true)">刷新</button>
+        </div>
+        <div class="toolbar">
+          <input type="date" id="finFrom" class="store-select" onchange="loadFinance(true)">
+          <span style="font-size:13px;color:var(--text-sub)">至</span>
+          <input type="date" id="finTo" class="store-select" onchange="loadFinance(true)">
+        </div>
+        <div class="usage-grid" id="financeKpi" style="margin-bottom:16px"></div>
+        <div class="card">
+          <div class="card-title">当日日结</div>
+          <div id="financeDaily"></div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-title">医生业绩 / 项目结构</div>
+          <div class="fin-pair">
+            <div id="financeDoctor"></div>
+            <div id="financeItems"></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-title">欠费清单</div>
+          <div class="tbl-wrap">
+            <table class="compact"><thead><tr><th>单号</th><th>患者</th><th class="num">应收</th><th class="num">已收</th><th class="num">欠费</th></tr></thead>
+              <tbody id="financeOutstanding"></tbody></table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-inventory">
+        <div class="page-header">
+          <div>
+            <h1>库房耗材</h1>
+            <p class="subtitle">批次效期管理；领用按效期先进先出，低量与临期自动预警</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" onclick="loadInventory(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="ops:inventory:manage" onclick="openStockModal('inbound')">入库</button>
+            <button class="btn btn-ghost" data-perm="ops:inventory:manage" onclick="openStockModal('consume')">领用</button>
+            <button class="btn btn-ghost" data-perm="ops:inventory:manage" onclick="openStockModal('adjust')">盘点</button>
+            <button class="btn btn-primary" data-perm="ops:inventory:manage" onclick="openItemModal()">新增耗材</button>
+          </div>
+        </div>
+        <div id="inventoryAlerts"></div>
+        <div class="card">
+          <div class="card-title">耗材库存</div>
+          <div class="tbl-wrap">
+            <table class="compact"><thead><tr><th>编码</th><th>名称</th><th>分类</th><th>结存</th><th>安全库存</th><th>状态</th><th>批次</th></tr></thead>
+              <tbody id="inventoryBody"></tbody></table>
+          </div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-title">出入库流水</div>
+          <div class="tbl-wrap">
+            <table class="compact"><thead><tr><th>耗材</th><th>类型</th><th>数量</th><th>变动前</th><th>变动后</th><th>操作人</th><th>时间</th></tr></thead>
+              <tbody id="inventoryTxns"></tbody></table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 ==================== -->
+<div class="modal-mask" id="modalMask" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalTitle">—</h3>
+      <button class="close" onclick="closeModal()">&times;</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<!-- ==================== AI 报表助理抽屉（v23） ==================== -->
+<div class="ai-mask" id="aiMask" onclick="if(event.target===this)closeAssistant()">
+  <aside class="ai-drawer" id="aiDrawer">
+    <div class="ai-head">
+      <div>
+        <h3>AI 报表助理</h3>
+        <span class="ai-sub">一句话查全院数据，数字由系统按统一口径计算</span>
+      </div>
+      <div class="ai-head-actions">
+        <button class="link-btn" data-perm="assistant:config" onclick="openLlmConfig()">Key 设置</button>
+        <button class="link-btn" onclick="openAssistantUsage()">用量</button>
+        <button class="link-btn" id="aiWideBtn" onclick="toggleAssistantWidth()">加宽</button>
+        <button class="close" onclick="closeAssistant()" title="关闭">&times;</button>
+      </div>
+    </div>
+    <div class="ai-key-notice" id="aiKeyNotice" style="display:none"></div>
+    <div class="ai-hints" id="aiHints"></div>
+    <div class="ai-chat" id="aiChat"></div>
+    <div class="ai-input-wrap">
+      <div class="ai-input-row">
+        <input id="aiQuestion" placeholder="例如：今年每个月的实收趋势做个折线图" onkeydown="if(event.key==='Enter')submitAssistant()">
+        <button class="ai-mic" id="aiMic" type="button" onclick="toggleVoiceInput()"
+                title="语音输入" aria-label="语音输入">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v1a7 7 0 0 1-14 0v-1"></path>
+            <path d="M12 19v3"></path>
+          </svg>
+        </button>
+        <button class="btn btn-primary" onclick="submitAssistant()">提问</button>
+      </div>
+      <div class="ai-input-foot" id="aiScopeHint">数据范围由当前账号权限决定，无法手动指定门店或医生</div>
+    </div>
+  </aside>
+</div>
+
+<script src="assets/js/console.js?v=9.11"></script>
+</body>
+</html>

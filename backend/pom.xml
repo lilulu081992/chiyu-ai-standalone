@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.3.5</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.chiyu</groupId>
+    <artifactId>chiyu-ai-backend</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+    <name>chiyu-ai-backend</name>
+    <description>齿语 AI - 口腔机构智能电话客服后端（多模块：core / admin / patient）</description>
+
+    <modules>
+        <module>chiyu-core</module>
+        <module>chiyu-admin</module>
+        <module>chiyu-patient</module>
+    </modules>
+
+    <properties>
+        <java.version>17</java.version>
+        <mybatis-plus.version>3.5.7</mybatis-plus.version>
+        <springdoc.version>2.5.0</springdoc.version>
+        <!-- Lombok 1.18.34（Spring Boot 3.3.5 管理）不支持 JDK 27，注解处理器会失效导致 getter/setter 不生成。
+             本机当前 JAVA_HOME 指向 JDK 27，升 Lombok 到 1.18.48（已支持 JDK 27）以恢复编译。 -->
+        <lombok.version>1.18.48</lombok.version>
+    </properties>
+
+    <!--
+      公共依赖放在父 POM：三个模块共享同一套技术栈，避免各模块版本漂移。
+      仅管理端使用的能力（如 WebSocket 语音接入）由 chiyu-admin 自己声明。
+    -->
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- 审计日志用 AOP 切面统一拦截，避免每个接口手写一行记录 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+            <version>${mybatis-plus.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- JDK 23 起 javac 不再从 classpath 自动发现注解处理器，Lombok 的 @Data 等会失效。
+                 必须显式把 Lombok 声明为 annotation processor，否则 getter/setter 不生成、全量编译报错。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+
+            <!-- 编译前先校验 JDK 版本。
+                 用 JDK 8 编译这个项目时，javac 只会报"需要 ')'""孤立的 case"这类
+                 语法错误，看起来像代码写错了；实际原因是 record / switch 表达式 /
+                 instanceof 模式匹配都是 Java 14–17 的语法。
+                 加这条规则，让人一眼看到"你需要 JDK 17"。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <id>enforce-jdk-17</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireJavaVersion>
+                                    <version>[17,)</version>
+                                    <message>
+本项目需要 JDK 17 及以上。Maven 正在使用的 JDK 见上方 "mvn -version" 输出里的 Java version。
+请把 JAVA_HOME 指向 JDK 17 后重试：
+  Windows:  set JAVA_HOME=C:\Users\idmin\.jdks\jdk-17.0.2
+  Git Bash: export JAVA_HOME=/c/Users/idmin/.jdks/jdk-17.0.2
+或直接用仓库自带的 backend/mvn17.cmd（Windows）/ backend/mvn17.sh（Git Bash）。
+                                    </message>
+                                </requireJavaVersion>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -1,0 +1,284 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding-bottom: $spacing-xl;
+  background: $color-bg-page;
+}
+
+.header {
+  padding: 48rpx $page-padding 72rpx;
+  background: linear-gradient(150deg, #0b7c7b 0%, #0ea5a4 60%, #2dd4bf 100%);
+  border-bottom-left-radius: 40rpx;
+  border-bottom-right-radius: 40rpx;
+}
+
+.headerTitle {
+  display: block;
+  font-size: 40rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+}
+
+.headerDesc {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: $font-size-sm;
+  line-height: $line-height-normal;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.body {
+  margin-top: -40rpx;
+  padding: 0 $page-padding;
+}
+
+.storePicker {
+  margin-bottom: $spacing-md;
+}
+
+.pickerLabel {
+  display: block;
+  margin-bottom: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.storeScroll {
+  width: 100%;
+  white-space: nowrap;
+}
+
+.storeChip,
+.storeChipActive {
+  display: inline-block;
+  margin-right: $spacing-sm;
+  padding: 12rpx 28rpx;
+  border-radius: $radius-button;
+  border: 2rpx solid $color-border;
+  background: $color-bg-card;
+  vertical-align: middle;
+}
+
+.storeChipActive {
+  border-color: $color-primary;
+  background: $color-primary-soft;
+}
+
+.storeChipText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.storeChipTextActive {
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  color: $color-primary-dark;
+}
+
+.card {
+  padding: $spacing-lg;
+  margin-bottom: $spacing-md;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cardTitle {
+  flex: 1;
+  min-width: 0;
+  margin-right: $spacing-sm;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.badge {
+  flex-shrink: 0;
+  padding: 4rpx 16rpx;
+  border-radius: $radius-button;
+  background: $color-primary-soft;
+  font-size: $font-size-xs;
+  color: $color-primary-dark;
+  white-space: nowrap;
+}
+
+.cardDesc {
+  display: block;
+  margin-top: $spacing-sm;
+  font-size: $font-size-xs;
+  line-height: $line-height-loose;
+  color: $color-text-tertiary;
+}
+
+.loadingText {
+  display: block;
+  padding: 48rpx 0;
+  text-align: center;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.errorTitle {
+  display: block;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.errorText {
+  display: block;
+  margin-top: $spacing-sm;
+  font-size: $font-size-sm;
+  line-height: $line-height-loose;
+  color: $color-error;
+}
+
+.retryButton {
+  height: $button-height-sm;
+  margin-top: $spacing-md;
+  border: 2rpx solid $color-border;
+  border-radius: $radius-button;
+  @include flex-center;
+}
+
+.retryText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.qrBox {
+  margin-top: $spacing-md;
+  padding: $spacing-md;
+  border: 2rpx dashed $color-primary;
+  border-radius: $radius-md;
+  background: $color-primary-soft;
+  @include flex-center;
+}
+
+.qrImage {
+  width: 360rpx;
+  height: 360rpx;
+  background: $color-bg-card;
+  border-radius: $radius-sm;
+}
+
+.qrEmpty {
+  width: 360rpx;
+  height: 360rpx;
+  padding: $spacing-lg;
+  border-radius: $radius-sm;
+  background: $color-bg-card;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.qrEmptyText {
+  font-size: $font-size-sm;
+  line-height: $line-height-loose;
+  text-align: center;
+  color: $color-error;
+}
+
+.qrEmptyHint {
+  margin-top: $spacing-sm;
+  font-size: $font-size-xs;
+  text-align: center;
+  color: $color-text-tertiary;
+}
+
+.qrActions {
+  display: flex;
+  margin-top: $spacing-md;
+}
+
+.secondaryButton {
+  flex: 1;
+  height: $button-height-sm;
+  margin-right: $spacing-sm;
+  border: 2rpx solid $color-border;
+  border-radius: $radius-button;
+  @include flex-center;
+
+  &:last-child {
+    margin-right: 0;
+  }
+}
+
+.secondaryText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.linkBox {
+  margin-top: $spacing-md;
+  padding: $spacing-sm $spacing-md;
+  border-radius: $radius-md;
+  background: $color-bg-page;
+  border: 2rpx solid $color-divider;
+}
+
+.linkText {
+  font-size: $font-size-xs;
+  line-height: $line-height-loose;
+  color: $color-text-secondary;
+  word-break: break-all;
+}
+
+.copyButton,
+.shareButton {
+  width: 100%;
+  height: $button-height-md;
+  margin-top: $spacing-md;
+  border-radius: $radius-button;
+  background: $color-primary;
+  @include button-reset;
+}
+
+.copyButton {
+  background: $color-primary-soft;
+  border: 2rpx solid $color-primary;
+}
+
+.copyText {
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+  color: $color-primary-dark;
+}
+
+.shareButtonText {
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+  color: $color-text-white;
+}
+
+.rules {
+  padding: $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+}
+
+.rulesTitle {
+  display: block;
+  margin-bottom: $spacing-sm;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.ruleItem {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: $font-size-xs;
+  line-height: $line-height-loose;
+  color: $color-text-tertiary;
+}

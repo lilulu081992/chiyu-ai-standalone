@@ -1,0 +1,34 @@
+page,
+taro-view-core,
+taro-scroll-view-core,
+taro-swiper-core,
+taro-swiper-item-core,
+taro-text-core,
+taro-image-core,
+taro-button-core,
+taro-input-core,
+taro-textarea-core,
+taro-form-core,
+taro-label-core,
+taro-navigator-core {
+  -webkit-box-sizing: border-box;
+          box-sizing: border-box;
+}
+
+page {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  font-size: 0.74667rem;
+  line-height: 1.5;
+  color: #152523;
+  background-color: #f2f7f7;
+}
+
+taro-view-core,
+taro-text-core,
+taro-image-core,
+taro-input-core,
+taro-button-core,
+taro-scroll-view-core {
+  -webkit-box-sizing: border-box;
+          box-sizing: border-box;
+}

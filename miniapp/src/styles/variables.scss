@@ -1,0 +1,155 @@
+// 必须转发和使用 theme.scss（颜色令牌的唯一来源）
+@forward './theme.scss';
+@use './theme.scss' as *;
+
+// ============================================
+// 全局 SCSS 变量（设计系统 · 齿语口腔诊疗青）
+// 设计意图：把"综合 SaaS 的后台感"换成"门诊的干净感"——
+// 底色偏极浅青灰而非纯灰，主色压深一档去掉荧光感，
+// 圆角放大、阴影分层变浅，靠层次而不是靠描边堆出质感。
+// ============================================
+
+// 屏幕适配（设计稿基准 750rpx）
+$screen-width: 750rpx;
+$page-padding: 32rpx; // 页面左右安全边距
+$page-spacing: 32rpx;
+$max-content-width: 686rpx; // 750 - 32*2，内容最大宽度
+
+// 间距（8rpx 网格）
+$spacing-xs: 8rpx;
+$spacing-sm: 16rpx;
+$spacing-md: 24rpx;
+$spacing-lg: 32rpx;
+$spacing-xl: 48rpx;
+$spacing-xxl: 64rpx; // 区块之间的大留白，门诊界面要"透气"
+
+// 圆角（语义化）：比通用后台更大一档，视觉更柔和、更像医疗服务
+$radius-xs: 6rpx; // 小元素：标签、徽章
+$radius-sm: 10rpx; // 卡片内小元素
+$radius-md: 18rpx; // 常规卡片
+$radius-lg: 24rpx; // 大卡片
+$radius-xl: 32rpx; // 特大卡片 / 首屏容器
+$radius-button: 48rpx; // 按钮专用（全圆角，符合主流小程序）
+$radius-round: 999rpx; // 完全圆形
+
+// 按钮高度
+$button-height-sm: 64rpx; // 小按钮（次要操作）
+$button-height-md: 80rpx; // 常规按钮（主流标准）
+$button-height-lg: 96rpx; // 大按钮（主要操作、底部固定）
+
+// 阴影：两层叠加（贴地 + 环境），比单层黑色阴影更像实物
+$shadow-card:
+  0 1rpx 2rpx rgba(16, 42, 40, 0.04),
+  0 6rpx 20rpx rgba(16, 42, 40, 0.05); // 卡片
+$shadow-card-hover:
+  0 2rpx 4rpx rgba(16, 42, 40, 0.05),
+  0 12rpx 32rpx rgba(16, 42, 40, 0.08); // 卡片悬浮
+$shadow-float:
+  0 2rpx 6rpx rgba(16, 42, 40, 0.06),
+  0 8rpx 24rpx rgba(16, 42, 40, 0.08); // 浮层（筛选栏、底部操作栏）
+$shadow-popup:
+  0 8rpx 20rpx rgba(16, 42, 40, 0.1),
+  0 24rpx 56rpx rgba(16, 42, 40, 0.14); // 弹窗
+
+// 字体大小
+$font-size-xs: 22rpx; // 辅助说明
+$font-size-sm: 24rpx; // 次要正文
+$font-size-md: 28rpx; // 正文基准
+$font-size-lg: 32rpx; // 区块标题
+$font-size-xl: 36rpx; // 页面标题
+$font-size-xxl: 40rpx; // 首屏主标题
+$font-size-display: 48rpx; // 品牌 / 大数字
+
+// 行高：门诊场景信息密度低，行高略放宽更易读
+$line-height-tight: 1.35;
+$line-height-normal: 1.55;
+$line-height-loose: 1.8;
+
+// 字距：标题开一点字距显克制，正文保持默认
+$tracking-title: 0.5rpx;
+$tracking-brand: 2rpx;
+
+// 字重
+$font-weight-normal: 400;
+$font-weight-medium: 500;
+$font-weight-semibold: 600;
+$font-weight-bold: 700;
+
+// 过渡动画
+$transition-fast: 0.15s ease;
+$transition-base: 0.25s ease;
+$transition-slow: 0.35s ease;
+
+// ============================================
+// 常用 Mixin
+// ============================================
+// 单行文本省略
+@mixin text-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// 多行文本省略
+@mixin text-ellipsis-multi($lines: 2) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: $lines;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// 清除浮动
+@mixin clearfix {
+  &::after {
+    content: '';
+    display: table;
+    clear: both;
+  }
+}
+
+// 水平垂直居中
+@mixin flex-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+// 标准卡片：白底 + 极细描边 + 分层阴影，全站统一从这一个 mixin 走
+@mixin card-surface($radius: $radius-md) {
+  background: $color-bg-card;
+  border: 1rpx solid $color-border;
+  border-radius: $radius;
+  box-shadow: $shadow-card;
+}
+
+// 横向滚动容器（微信小程序兼容）
+@mixin scroll-x-container {
+  white-space: nowrap;
+}
+
+// 横向滚动子项（微信小程序兼容，必须配合 scroll-x-container 使用）
+@mixin scroll-x-item($width) {
+  display: inline-block;
+  width: $width;
+  vertical-align: top;
+  white-space: normal; // 恢复子项内部换行
+}
+
+// Button 样式重置与保护
+// 使用方法：@include button-reset;
+@mixin button-reset {
+  padding: 0;
+  margin: 0;
+  line-height: normal;
+  text-align: inherit;
+  white-space: nowrap; // 强制不换行
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box; // 关键：确保 padding 和 border 不会撑大尺寸
+
+  &::after {
+    border: none;
+  }
+}

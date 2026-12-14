@@ -1,0 +1,145 @@
+@use '@/styles/variables.scss' as *;
+
+.card {
+  display: flex;
+  background: $color-bg-card;
+  border-radius: $radius-lg;
+  padding: $spacing-lg;
+  margin-bottom: $spacing-md;
+  box-shadow: $shadow-card;
+}
+
+.dateBox {
+  width: 120rpx;
+  flex-shrink: 0;
+  border-radius: $radius-md;
+  background: linear-gradient(160deg, $color-primary 0%, $color-primary-light 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: $spacing-sm 0;
+  margin-right: $spacing-lg;
+}
+
+.dateBoxMuted {
+  background: linear-gradient(160deg, #b9cbc8 0%, #d5e2e0 100%);
+}
+
+.month {
+  font-size: $font-size-xs;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.day {
+  font-size: 44rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+  line-height: 1.15;
+}
+
+.week {
+  font-size: $font-size-xs;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.headRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.store {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.status {
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-success;
+  background: rgba(16, 185, 129, 0.12);
+  border-radius: $radius-xs;
+  padding: 2rpx 12rpx;
+  white-space: nowrap;
+}
+
+.statusMuted {
+  color: $color-text-tertiary;
+  background: $color-divider;
+}
+
+.line {
+  margin-top: 10rpx;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  @include text-ellipsis;
+}
+
+.timeRow {
+  margin-top: 12rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.time {
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-primary-dark;
+}
+
+.cancel {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+  padding: 6rpx 0 6rpx 24rpx;
+}
+
+// ============================================================
+// 视觉改版：日期块从"渐变贴片"改成"深青实心+内高光"，
+// 卡片整体改为细描边 + 分层阴影，和首页保持同一套质感。
+// ============================================================
+
+.card {
+  border: 1rpx solid $color-border;
+  border-radius: $radius-lg;
+  padding: 30rpx 28rpx;
+  margin-bottom: $spacing-md;
+  box-shadow: 0 1rpx 2rpx rgba(16, 42, 40, 0.04), 0 8rpx 24rpx rgba(16, 42, 40, 0.05);
+}
+
+.dateBox {
+  width: 116rpx;
+  border-radius: $radius-md;
+  background: $color-primary;
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.18);
+}
+
+.dateBoxMuted {
+  background: $color-primary-soft;
+  box-shadow: none;
+
+  // 浅底配白字会看不清：失效态的日期文字改用深青，保证对比度
+  .month,
+  .day,
+  .week {
+    color: $color-primary-dark;
+  }
+}
+
+.day {
+  font-size: 42rpx;
+  letter-spacing: -0.5rpx;
+}

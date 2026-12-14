@@ -1,0 +1,68 @@
+@use '@/styles/variables.scss' as *;
+
+.wrap {
+  width: 100%;
+  padding: 96rpx 32rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.icon {
+  width: 108rpx;
+  height: 108rpx;
+  border: 3rpx solid $color-border;
+  border-radius: $radius-lg;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: $spacing-lg;
+}
+
+.iconLine {
+  width: 44rpx;
+  height: 6rpx;
+  border-radius: $radius-round;
+  background: $color-border;
+  margin: 5rpx 0;
+}
+
+.title {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-secondary;
+}
+
+.desc {
+  margin-top: $spacing-sm;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+  text-align: center;
+  line-height: $line-height-normal;
+}
+
+.action {
+  margin-top: $spacing-lg;
+  min-width: 240rpx;
+  height: $button-height-md;
+  padding: 0 48rpx;
+  border-radius: $radius-button;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.98);
+  }
+}
+
+.actionText {
+  font-size: $font-size-md;
+  color: $color-text-white;
+  font-weight: $font-weight-medium;
+  white-space: nowrap;
+}

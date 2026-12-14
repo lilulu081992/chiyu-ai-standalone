@@ -1,0 +1,185 @@
+# =============================================================================
+# 齿语 AI — 单诊所私有化编排（本地服务器 / 迷你主机 / NAS Docker）
+# =============================================================================
+# 与云端 docker-compose.yml 的差别：
+#   · SPROFILES=prod,private：打开固定租户 + 跳过计费治理
+#   · 所有数据落本机 ./data 目录（非具名卷），便于直接备份/迁移/快照
+#   · MySQL 不映射任何宿主端口（本机部署无需 SSH 隧道）
+#   · 病历影像走 local 存储，映射到 ./data/uploads
+#   · 语音与呼叫转移仍走云端（由 .env.private 的凭证决定）
+#
+# 用法：
+#   cp .env.private.example .env.private && vim .env.private
+#   docker compose -f docker-compose.private.yml --env-file .env.private up -d --build
+# =============================================================================
+
+name: chiyu-ai-private
+
+services:
+  # ---------------------------------------------------------------- 数据库
+  mysql:
+    image: mysql:8.0
+    container_name: chiyu-private-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env.private 中设置}
+      MYSQL_DATABASE: ${MYSQL_DB:-chiyu_ai}
+      MYSQL_USER: ${MYSQL_USER:-chiyu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env.private 中设置}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --innodb-buffer-pool-size=256M
+      - --max-connections=60
+      - --performance-schema=OFF
+      - --default-time-zone=+08:00
+    volumes:
+      # 本地目录映射：直接落在主机 ./data/mysql，可用宿主机备份/快照工具
+      - ./data/mysql:/var/lib/mysql
+      - ../sql/schema-mysql.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks:
+      - chiyu-private-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # 不映射任何端口：本机部署无需外网访问数据库
+
+  # ---------------------------------------------------------------- 管理端
+  admin-api:
+    build:
+      context: ../backend
+      # 默认跑容器内 Maven 构建；安装包模式由 install.sh 注入 Dockerfile.prebuilt
+      dockerfile: ${BACKEND_DOCKERFILE:-Dockerfile}
+      args:
+        MODULE: chiyu-admin
+    image: chiyu-admin:private
+    container_name: chiyu-private-admin
+    restart: unless-stopped
+    environment:
+      # prod + private：private profile 打开固定租户与计费治理短路
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod,private}
+      PORT: 8080
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DB: ${MYSQL_DB:-chiyu_ai}
+      MYSQL_USER: ${MYSQL_USER:-chiyu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env.private 中设置}
+      CHIYU_JWT_SECRET: ${CHIYU_JWT_SECRET:?请在 .env.private 中设置}
+      CHIYU_LLM_KEY_SECRET: ${CHIYU_LLM_KEY_SECRET:?请在 .env.private 中设置}
+      CHIYU_PRIVATE_TENANT_ID: ${CHIYU_PRIVATE_TENANT_ID:?请在 .env.private 中设置固定门店 ID}
+      # 语音与呼叫转移：云只做识别/线路，不接触业务数据
+      CHIYU_SPEECH_PROVIDER: ${CHIYU_SPEECH_PROVIDER:-aliyun}
+      CHIYU_ALIYUN_APP_KEY: ${CHIYU_ALIYUN_APP_KEY:-}
+      CHIYU_ALIYUN_ACCESS_KEY_ID: ${CHIYU_ALIYUN_ACCESS_KEY_ID:-}
+      CHIYU_ALIYUN_ACCESS_KEY_SECRET: ${CHIYU_ALIYUN_ACCESS_KEY_SECRET:-}
+      CHIYU_ALIYUN_TTS_VOICE: ${CHIYU_ALIYUN_TTS_VOICE:-aixia}
+      CHIYU_MEDIA_SAMPLE_RATE: ${CHIYU_MEDIA_SAMPLE_RATE:-8000}
+      CHIYU_CALL_CONTROL_PROVIDER: ${CHIYU_CALL_CONTROL_PROVIDER:-http}
+      CHIYU_CALL_CONTROL_URL: ${CHIYU_CALL_CONTROL_URL:-}
+      CHIYU_CALL_CONTROL_APP_ID: ${CHIYU_CALL_CONTROL_APP_ID:-}
+      CHIYU_CALL_CONTROL_APP_SECRET: ${CHIYU_CALL_CONTROL_APP_SECRET:-}
+      CHIYU_MEDIA_GATEWAY_TOKEN: ${CHIYU_MEDIA_GATEWAY_TOKEN:-}
+      CHIYU_MINIAPP_APP_ID: ${CHIYU_MINIAPP_APP_ID:-}
+      CHIYU_MINIAPP_APP_SECRET: ${CHIYU_MINIAPP_APP_SECRET:-}
+      CHIYU_MINIAPP_MOCK_LOGIN: ${CHIYU_MINIAPP_MOCK_LOGIN:-false}
+      CHIYU_MINIAPP_QR_ENV: ${CHIYU_MINIAPP_QR_ENV:-release}
+      CHIYU_WXMP_ENABLED: ${CHIYU_WXMP_ENABLED:-false}
+      CHIYU_SMS_PROVIDER: ${CHIYU_SMS_PROVIDER:-console}
+      CHIYU_SMS_SIGN_NAME: ${CHIYU_SMS_SIGN_NAME:-}
+      CHIYU_SMS_TPL_VERIFY_CODE: ${CHIYU_SMS_TPL_VERIFY_CODE:-}
+      # 病历影像落本机目录
+      CHIYU_STORAGE_TYPE: ${CHIYU_STORAGE_TYPE:-local}
+      CHIYU_STORAGE_ROOT: /app/uploads
+      CHIYU_STORAGE_MAX_BYTES: ${CHIYU_STORAGE_MAX_BYTES:-20971520}
+      LOG_DIR: /app/logs
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data/logs/admin:/app/logs
+      - ./data/uploads:/app/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - chiyu-private-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------------------------------------------------------------- 患者端
+  patient-api:
+    build:
+      context: ../backend
+      dockerfile: ${BACKEND_DOCKERFILE:-Dockerfile}
+      args:
+        MODULE: chiyu-patient
+    image: chiyu-patient:private
+    container_name: chiyu-private-patient
+    restart: unless-stopped
+    environment:
+      # 患者端用 prod profile 即可：租户由 PatientStoreGuard 从门店解析，
+      # 单诊所下只有一个门店，无需固定租户开关（加了也无害，但没必要）
+      SPRING_PROFILES_ACTIVE: prod
+      PORT: 8080
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DB: ${MYSQL_DB:-chiyu_ai}
+      MYSQL_USER: ${MYSQL_USER:-chiyu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env.private 中设置}
+      CHIYU_JWT_SECRET: ${CHIYU_JWT_SECRET:?请在 .env.private 中设置}
+      CHIYU_MINIAPP_APP_ID: ${CHIYU_MINIAPP_APP_ID:-}
+      CHIYU_MINIAPP_APP_SECRET: ${CHIYU_MINIAPP_APP_SECRET:-}
+      CHIYU_MINIAPP_MOCK_LOGIN: ${CHIYU_MINIAPP_MOCK_LOGIN:-false}
+      LOG_DIR: /app/logs
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data/logs/patient:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - chiyu-private-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------------------------------------------------------------- 网关 + 静态站
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: chiyu-private-nginx
+    restart: unless-stopped
+    ports:
+      # 私有化默认 8088/8443，避开 NAS/服务器常用的 80/443/5000/5001
+      - "${PRIVATE_HTTP_PORT:-8088}:80"
+      - "${PRIVATE_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ../frontend:/usr/share/nginx/html:ro
+      - ./nginx/chiyu.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/certbot/conf:/etc/letsencrypt:ro
+      - ./nginx/certbot/www:/var/www/certbot:rw
+    depends_on:
+      - admin-api
+      - patient-api
+    networks:
+      - chiyu-private-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  chiyu-private-net:
+    driver: bridge

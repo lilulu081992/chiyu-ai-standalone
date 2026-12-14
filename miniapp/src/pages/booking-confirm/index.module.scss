@@ -1,0 +1,284 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding: $spacing-lg $page-padding 200rpx;
+  background: $color-bg-page;
+}
+
+.summaryCard {
+  display: flex;
+  padding: $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.dateBox {
+  width: 132rpx;
+  flex-shrink: 0;
+  border-radius: $radius-md;
+  background: linear-gradient(160deg, $color-primary 0%, $color-primary-light 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: $spacing-sm 0;
+  margin-right: $spacing-lg;
+}
+
+.dateMonth {
+  font-size: $font-size-xs;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.dateDay {
+  font-size: 48rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+  line-height: 1.15;
+}
+
+.dateWeek {
+  font-size: $font-size-xs;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.summaryInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.storeName {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.summaryLine {
+  margin-top: 8rpx;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  @include text-ellipsis;
+}
+
+.summaryTime {
+  margin-top: 8rpx;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-primary-dark;
+}
+
+.formCard {
+  margin-top: $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+  overflow: hidden;
+}
+
+.formRow {
+  display: flex;
+  align-items: center;
+  min-height: 108rpx;
+  padding: 0 $spacing-lg;
+  border-bottom: 2rpx solid $color-divider;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.formLabel {
+  width: 132rpx;
+  flex-shrink: 0;
+  font-size: $font-size-md;
+  color: $color-text-secondary;
+}
+
+.wechatButton {
+  flex: 1;
+  height: $button-height-sm;
+  line-height: $button-height-sm;
+  padding: 0 24rpx;
+  border-radius: $radius-button;
+  background: $color-primary-dark;
+  color: $color-text-white;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+
+  &::after {
+    border: none;
+  }
+}
+
+.input {
+  flex: 1;
+  height: 88rpx;
+  font-size: $font-size-md;
+  color: $color-text-primary;
+}
+
+.phoneText {
+  flex: 1;
+  font-size: $font-size-md;
+  color: $color-text-primary;
+}
+
+.tips {
+  margin-top: $spacing-lg;
+  padding: 0 $spacing-xs;
+}
+
+.tipLine {
+  display: block;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  line-height: $line-height-loose;
+}
+
+.bottomBar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: $spacing-md $page-padding calc(#{$spacing-md} + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: $shadow-float;
+}
+
+.submitButton {
+  height: $button-height-lg;
+  border-radius: $radius-button;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.99);
+  }
+}
+
+.submitDisabled {
+  opacity: 0.6;
+}
+
+.submitText {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-medium;
+  color: $color-text-white;
+}
+
+.successCard {
+  margin-top: 64rpx;
+  padding: 64rpx $spacing-lg $spacing-xl;
+  border-radius: $radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.successIcon {
+  position: relative;
+  width: 128rpx;
+  height: 128rpx;
+  border-radius: $radius-round;
+  background: rgba(16, 185, 129, 0.12);
+  margin-bottom: $spacing-lg;
+}
+
+.checkStem {
+  position: absolute;
+  left: 38rpx;
+  top: 66rpx;
+  width: 24rpx;
+  height: 8rpx;
+  border-radius: $radius-round;
+  background: $color-success;
+  transform: rotate(45deg);
+}
+
+.checkArm {
+  position: absolute;
+  left: 52rpx;
+  top: 58rpx;
+  width: 44rpx;
+  height: 8rpx;
+  border-radius: $radius-round;
+  background: $color-success;
+  transform: rotate(-48deg);
+}
+
+.successTitle {
+  font-size: 44rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-primary;
+}
+
+.successDesc {
+  margin-top: $spacing-xs;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.successInfo {
+  width: 100%;
+  margin-top: $spacing-xl;
+  padding: $spacing-lg;
+  border-radius: $radius-md;
+  background: $color-bg-page;
+}
+
+.infoRow {
+  display: flex;
+  margin-bottom: $spacing-sm;
+
+  &:last-child {
+    margin-bottom: 0;
+  }
+}
+
+.infoLabel {
+  width: 96rpx;
+  flex-shrink: 0;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.infoValue {
+  flex: 1;
+  font-size: $font-size-sm;
+  color: $color-text-primary;
+}
+
+.successButton {
+  width: 100%;
+  height: $button-height-lg;
+  margin-top: $spacing-xl;
+  border-radius: $radius-button;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.successButtonText {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-medium;
+  color: $color-text-white;
+}
+
+.backHome {
+  margin-top: $spacing-lg;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}

@@ -1,0 +1,186 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding: 0 $page-padding 200rpx;
+  background: $color-bg-page;
+}
+
+.header {
+  padding: $spacing-xl 0 $spacing-md;
+}
+
+.title {
+  display: block;
+  font-size: 44rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-primary;
+}
+
+.subtitle {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.tabs {
+  display: flex;
+  padding: 8rpx;
+  margin: $spacing-md 0 $spacing-lg;
+  border-radius: $radius-button;
+  background: $color-bg-card;
+  box-shadow: $shadow-card;
+}
+
+.tab {
+  flex: 1;
+  height: 68rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: $radius-button;
+  transition: all $transition-base;
+}
+
+.tabActive {
+  background: $color-primary-dark;
+}
+
+.tabText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.tabTextActive {
+  color: $color-text-white;
+  font-weight: $font-weight-medium;
+}
+
+.list {
+  min-height: 300rpx;
+}
+
+.loading {
+  padding: 80rpx 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loadingText {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.bottomBar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: $spacing-md $page-padding calc(#{$spacing-md} + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: $shadow-float;
+}
+
+.bookButton {
+  height: $button-height-lg;
+  border-radius: $radius-button;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.99);
+  }
+}
+
+.bookButtonText {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-medium;
+  color: $color-text-white;
+}
+
+// ============================================================
+// 视觉改版：预约页是"做决定"的页面，标题要稳、分段要清楚、
+// 底部主操作要一直在视线里，其余尽量安静。
+// ============================================================
+
+.header {
+  padding: 56rpx 4rpx 8rpx;
+}
+
+.title {
+  font-size: 42rpx;
+  letter-spacing: $tracking-title;
+  line-height: 1.25;
+}
+
+.subtitle {
+  margin-top: 10rpx;
+  font-size: $font-size-sm;
+  line-height: $line-height-normal;
+  color: $color-text-secondary;
+}
+
+.tabs {
+  padding: 6rpx;
+  margin: 28rpx 0 $spacing-lg;
+  border: 1rpx solid $color-border;
+  border-radius: $radius-round;
+  background: $color-bg-card;
+  box-shadow: 0 1rpx 2rpx rgba(16, 42, 40, 0.04), 0 6rpx 18rpx rgba(16, 42, 40, 0.05);
+}
+
+.tab {
+  height: 72rpx;
+  border-radius: $radius-round;
+}
+
+.tabActive {
+  background: $color-primary;
+  box-shadow: 0 6rpx 16rpx rgba(14, 122, 120, 0.22);
+}
+
+.tabText {
+  font-size: $font-size-sm;
+}
+
+.tabTextActive {
+  font-weight: $font-weight-semibold;
+}
+
+.bottomBar {
+  padding: 20rpx $page-padding calc(#{$spacing-md} + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.92);
+  border-top: 1rpx solid $color-border;
+  box-shadow: 0 -8rpx 28rpx rgba(16, 42, 40, 0.06);
+  backdrop-filter: blur(12px);
+}
+
+.bookButton {
+  background: $color-primary;
+  border-radius: $radius-button;
+  box-shadow: 0 10rpx 24rpx rgba(14, 122, 120, 0.28);
+
+  &:active {
+    transform: scale(0.985);
+    background: $color-primary-dark;
+  }
+}
+
+.bookButtonText {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  letter-spacing: 1rpx;
+}
+
+/* #ifdef H5 */
+// H5 的 tabbar 仍是页面内固定层（50px），bottom:0 会让主按钮被压在它后面、点不到
+.bottomBar {
+  bottom: calc(50px + env(safe-area-inset-bottom));
+}
+/* #endif */

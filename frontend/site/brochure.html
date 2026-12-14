@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>齿语 AI · 口腔机构的 AI 接线员 | 7×24 小时不漏接每一通电话</title>
+<meta name="description" content="齿语 AI 为口腔门诊与连锁机构提供 7×24 小时 AI 电话接听：答价格、查排班、登记预约、推送前台，接不住自动转人工。基础功能永久免费，小程序+营销 400 元/月，AI 电话 200 元/月。">
+<meta name="keywords" content="口腔门诊电话客服,AI接线员,牙科预约系统,口腔连锁SaaS,AI电话,患者小程序">
+<meta property="og:title" content="齿语 AI · 口腔机构的 AI 接线员">
+<meta property="og:description" content="电话响了就有人接：7×24 小时 AI 接听、答价格、查排班、落预约，接不住自动转人工。">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="/assets/img/logo.png">
+<link rel="apple-touch-icon" href="/assets/img/logo.png">
+<link rel="stylesheet" href="/assets/css/site.css">
+<noscript>
+  <style>
+    /* 无 JS 时不做入场动效，内容必须直接可读 */
+    .reveal { opacity: 1 !important; transform: none !important; }
+    .progress, .burger { display: none !important; }
+  </style>
+</noscript>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Product",
+  "name": "齿语 AI 口腔智能接线员",
+  "description": "为口腔门诊与连锁提供 7×24 小时 AI 电话接听、价格与排班应答、预约登记、转人工兜底与每日日报。",
+  "brand": { "@type": "Brand", "name": "齿语 AI" },
+  "offers": [
+    { "@type": "Offer", "name": "基础版", "price": "0", "priceCurrency": "CNY", "description": "门店、账号、权限与知识库，永久免费" },
+    { "@type": "Offer", "name": "小程序 + 营销活动", "price": "400", "priceCurrency": "CNY", "description": "患者小程序与营销活动，按门店每月" },
+    { "@type": "Offer", "name": "AI 电话", "price": "200", "priceCurrency": "CNY", "description": "7×24 小时 AI 接听与预约登记，按门店每月" }
+  ]
+}
+</script>
+</head>
+<body>
+
+<!-- 顶部阅读进度 -->
+<div class="progress" id="progress" aria-hidden="true"></div>
+
+<!-- ==================== 导航 ==================== -->
+<header class="nav" id="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top" aria-label="齿语 AI 首页">
+      <img class="brand-logo" src="/assets/img/logo.png" alt="" width="34" height="34">
+      <span class="brand-text">
+        <strong>齿语 AI</strong>
+        <em>口腔智能接线员</em>
+      </span>
+    </a>
+
+    <nav class="nav-links" id="navLinks" aria-label="主导航">
+      <a href="#pain">为什么需要它</a>
+      <a href="#features">产品能力</a>
+      <a href="#how">接入流程</a>
+      <a href="#pricing">套餐价格</a>
+      <a href="#faq">常见问题</a>
+      <a class="nav-cta" href="#contact">预约演示</a>
+    </nav>
+
+    <button class="burger" id="burger" aria-label="展开菜单" aria-expanded="false" aria-controls="navLinks">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- ==================== Hero ==================== -->
+  <section class="hero">
+    <div class="hero-bg" aria-hidden="true">
+      <div class="glow glow-a"></div>
+      <div class="glow glow-b"></div>
+      <div class="hero-grid"></div>
+    </div>
+
+    <div class="wrap hero-wrap">
+      <div class="hero-copy">
+        <span class="eyebrow reveal">
+          <span class="dot"></span>为口腔门诊与连锁而生
+        </span>
+        <h1 class="reveal">电话响了，<br><span class="grad">就该有人接。</span></h1>
+        <p class="lede reveal">
+          齿语 AI 是门诊的 7×24 小时接线员：接起电话、答清价格、查准排班、当场登记预约，
+          把工单推到前台工作台；接不住的，转人工兜底。
+        </p>
+        <div class="hero-actions reveal">
+          <a class="btn btn-primary" href="#contact">
+            预约 15 分钟演示
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </a>
+          <a class="btn btn-ghost" href="#pricing">查看套餐价格</a>
+        </div>
+        <ul class="hero-facts reveal">
+          <li><strong>0 元</strong><span>基础功能永久免费</span></li>
+          <li><strong>7×24</strong><span>节假日不间断接听</span></li>
+          <li><strong>1 天</strong><span>号码转移即可试运行</span></li>
+        </ul>
+      </div>
+
+      <!-- 通话演示卡 -->
+      <div class="hero-visual reveal" aria-hidden="true">
+        <div class="call-card">
+          <div class="call-head">
+            <div class="avatar-ring">
+              <div class="avatar">齿</div>
+              <span class="ring"></span>
+              <span class="ring ring-2"></span>
+            </div>
+            <div class="call-meta">
+              <strong>来电 · 138****6721</strong>
+              <span class="call-state"><i class="live"></i>AI 接听中 · 00:23</span>
+            </div>
+            <div class="wave">
+              <b></b><b></b><b></b><b></b><b></b><b></b><b></b>
+            </div>
+          </div>
+
+          <div class="bubbles">
+            <div class="bubble them"><span class="who">患者</span>你好，种植牙大概什么价位？能用医保吗？</div>
+            <div class="bubble us"><span class="who">齿语 AI</span>我们种植体分三档，单颗 6800 元起，含术前检查与种植体。种植属于自费项目，医保不报销，但可以分期。</div>
+            <div class="bubble them"><span class="who">患者</span>那这周六上午有号吗？</div>
+            <div class="bubble us typing">
+              <span class="who">齿语 AI</span>
+              <span class="typing-dots"><i></i><i></i><i></i></span>
+            </div>
+          </div>
+
+          <div class="call-foot">
+            <span class="tag-ok">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+              已登记预约 · 周六 10:30 · 张医生
+            </span>
+            <span class="push">已推送前台</span>
+          </div>
+        </div>
+
+        <div class="call-badges">
+          <span class="float-chip"><i class="chip-ico">✓</i>金额校对通过</span>
+          <span class="float-chip"><i class="chip-ico">↻</i>已同步排班</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 痛点 ==================== -->
+  <section class="sec" id="pain">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="kicker">每天流失的，不只是未接来电</span>
+        <h2>患者不会等你回电话，<br class="br-m">他会打给下一家。</h2>
+        <p>一家门诊每天的电话里，真正需要医生的是少数。剩下的，都被"没人接"和"说不清"消耗掉了。</p>
+      </div>
+
+      <div class="pain-grid">
+        <article class="pain-card reveal">
+          <div class="pain-ico">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/><path d="M17 3l4 4M21 3l-4 4"/></svg>
+          </div>
+          <h3>前台一忙，电话就成了摆设</h3>
+          <p>接诊、收款、安抚候诊患者，谁腾得出手接电话？一天漏 5 通，一个月就是 150 个可能到店的初诊。</p>
+        </article>
+
+        <article class="pain-card reveal">
+          <div class="pain-ico">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+          </div>
+          <h3>下班后的咨询，全落到语音信箱</h3>
+          <p>种植牙疼、托槽掉了、孩子摔了门牙——这些电话往往发生在晚上八点以后，第二天再回，人已经去了别家。</p>
+        </article>
+
+        <article class="pain-card reveal">
+          <div class="pain-ico">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h6M9 11h4"/></svg>
+          </div>
+          <h3>同样的问题，一天答三十遍</h3>
+          <p>"洗牙多少钱""能用医保吗""地址在哪"。重复劳动还容易说错——报价说错一次，就是一场纠纷。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 核心能力 ==================== -->
+  <section class="sec sec-alt" id="features">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="kicker">产品能力</span>
+        <h2>它不只是接电话，<br class="br-m">是把电话变成到店。</h2>
+        <p>从响铃第一秒到第二天的日报，一条链路全部留痕：谁打的、想做什么、约了谁、有没有来。</p>
+      </div>
+
+      <div class="feat-grid">
+        <article class="feat reveal">
+          <span class="feat-ico">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg>
+          </span>
+          <h3>7×24 秒接</h3>
+          <p>呼入即接，不需要排队、不需要按键导航。夜里、周末、节假日，都是同一条服务水准。</p>
+        </article>
+
+        <article class="feat reveal">
+          <span class="feat-ico">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 1 7 7c0 3-2 4.5-2 7H7c0-2.5-2-4-2-7a7 7 0 0 1 7-7z"/><path d="M9 21h6"/></svg>
+          </span>
+          <h3>答得准，答得稳</h3>
+          <p>项目价格、医保政策、门店地址、营业时间、医生排班，全部按你维护的资料回答，不自由发挥。</p>
+        </article>
+
+        <article class="feat reveal">
+          <span class="feat-ico">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M9 15l2 2 4-4"/></svg>
+          </span>
+          <h3>通话中直接落预约</h3>
+          <p>问清诉求、匹配医生与号源，挂断前预约单已经在前台工作台上，不用二次录入。</p>
+        </article>
+
+        <article class="feat reveal">
+          <span class="feat-ico">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/></svg>
+          </span>
+          <h3>接不住就转人工</h3>
+          <p>复杂病情、投诉、退款，按规则转到店长或前台手机；无人接听自动回落到门店原号码。</p>
+        </article>
+
+        <article class="feat reveal">
+          <span class="feat-ico">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          </span>
+          <h3>本地知识库</h3>
+          <p>把你的话术、术后须知、就诊流程录进去。连锁可以一套话术下发全部门店，也能单店微调。</p>
+        </article>
+
+        <article class="feat reveal">
+          <span class="feat-ico">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 9l-5 5-4-4-5 5"/></svg>
+          </span>
+          <h3>每通电话都有账</h3>
+          <p>录音、转写、意图标签、是否成单。每天一封日报推给老板：接了多少、约了多少、漏了多少。</p>
+        </article>
+      </div>
+
+      <!-- 金额守卫：一个具体的技术亮点 -->
+      <div class="guard reveal">
+        <div class="guard-copy">
+          <span class="kicker light">说错价格，比不接电话更贵</span>
+          <h3>金额守卫：对不上价目表的话，它宁可不播</h3>
+          <p>
+            知识库里的每一条答案，涉及的金额都会去价目表里核对。
+            对不上，就整条不播报、直接转人工——而不是硬着头皮说一个错数字。
+          </p>
+        </div>
+        <div class="guard-demo" aria-hidden="true">
+          <div class="g-row ok"><span>洗牙 · 超声波洁牙</span><b>¥198</b></div>
+          <div class="g-row ok"><span>种植体 · A 档 单颗</span><b>¥6,800</b></div>
+          <div class="g-row bad"><span>隐形矫正 · 全疗程</span><b>未匹配</b></div>
+          <div class="g-note">该条不播报 · 已转人工</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 接入流程 ==================== -->
+  <section class="sec" id="how">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="kicker">接入流程</span>
+        <h2>不换号，不改习惯，<br class="br-m">一天就能跑起来。</h2>
+        <p>保留你现在的对外电话，我们只在后台做一次呼叫转移。不满意，随时撤回。</p>
+      </div>
+
+      <ol class="steps">
+        <li class="step reveal">
+          <span class="step-no">01</span>
+          <h3>聊需求</h3>
+          <p>15 分钟电话，确认门店数、项目价格、排班与转人工规则。</p>
+        </li>
+        <li class="step reveal">
+          <span class="step-no">02</span>
+          <h3>开号与配置</h3>
+          <p>开通商户与门店账号，导入价目表、话术、医生班次。</p>
+        </li>
+        <li class="step reveal">
+          <span class="step-no">03</span>
+          <h3>转移试运行</h3>
+          <p>设置呼叫转移，先用你自己的手机打几通验收，再正式放量。</p>
+        </li>
+        <li class="step reveal">
+          <span class="step-no">04</span>
+          <h3>运行与复盘</h3>
+          <p>每日日报看接听与预约，按月复盘话术与转化，持续调优。</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ==================== 定价 ==================== -->
+  <section class="sec sec-alt" id="pricing">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="kicker">套餐价格</span>
+        <h2>按门店计费，<br class="br-m">用哪个开哪个。</h2>
+        <p>基础功能永久免费，先把门店和账号管起来。要患者小程序、要做营销、要让 AI 接电话，再按需开通。</p>
+      </div>
+
+      <div class="price-grid">
+        <!-- 基础版 -->
+        <article class="price reveal">
+          <header>
+            <h3>基础版</h3>
+            <p class="price-desc">把门店、账号、资料管起来</p>
+          </header>
+          <div class="amount">
+            <span class="cur">¥</span><span class="num">0</span>
+            <span class="per">/ 永久免费</span>
+          </div>
+          <a class="btn btn-outline btn-block" href="#contact">免费开通</a>
+          <ul class="plist">
+            <li>门店信息与营业时间维护</li>
+            <li>账号、角色与权限管理</li>
+            <li>项目与价目表维护</li>
+            <li>本地知识库（话术与问答）</li>
+            <li>操作日志与使用反馈</li>
+          </ul>
+        </article>
+
+        <!-- 小程序 + 营销 -->
+        <article class="price price-hot reveal">
+          <span class="ribbon">最受欢迎</span>
+          <header>
+            <h3>小程序 + 营销活动</h3>
+            <p class="price-desc">把咨询变成预约，把老客带回来</p>
+          </header>
+          <div class="amount">
+            <span class="cur">¥</span><span class="num">400</span>
+            <span class="per">/ 门店 / 月</span>
+          </div>
+          <a class="btn btn-primary btn-block" href="#contact">预约演示</a>
+          <ul class="plist">
+            <li><b>患者微信小程序</b>：在线预约、咨询、就诊记录</li>
+            <li><b>营销活动</b>：代金券、积分，联动小程序发放</li>
+            <li>预约与到店提醒，减少爽约</li>
+            <li>活动领取与核销数据看板</li>
+            <li>含基础版全部功能</li>
+          </ul>
+        </article>
+
+        <!-- AI 电话 -->
+        <article class="price reveal">
+          <header>
+            <h3>AI 电话</h3>
+            <p class="price-desc">电话永远有人接，一单都不漏</p>
+          </header>
+          <div class="amount">
+            <span class="cur">¥</span><span class="num">200</span>
+            <span class="per">/ 门店 / 月</span>
+          </div>
+          <a class="btn btn-outline btn-block" href="#contact">预约演示</a>
+          <ul class="plist">
+            <li><b>7×24 小时 AI 接听</b>与通话录音转写</li>
+            <li>价格、医保、地址、医生排班应答</li>
+            <li>通话中登记预约并推送前台</li>
+            <li>转人工兜底与呼叫转移</li>
+            <li>含基础版全部功能</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="price-note reveal">
+        <p><strong>说明</strong>：价格为软件服务费，按门店按月计费，不含运营商语音线路费用。5 家门店以上或需要对接现有系统（HIS/公众号），可按模块组合报价。</p>
+        <p class="price-note-strong">服务到期或停用时，系统会自动关闭呼叫转移，让患者直接拨通门店原号码——降级，而不是打不通。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== FAQ ==================== -->
+  <section class="sec" id="faq">
+    <div class="wrap wrap-narrow">
+      <div class="sec-head reveal">
+        <span class="kicker">常见问题</span>
+        <h2>老板们最常问的几件事</h2>
+      </div>
+
+      <div class="faq reveal">
+        <details open>
+          <summary>患者会不会听出来是机器人？</summary>
+          <p>开场白会明确告知是门店的智能助手。音色可选真人风格，语速、停顿按门诊习惯调过；遇到说不清的情况会直接转人工，不会硬答。</p>
+        </details>
+        <details>
+          <summary>需要换掉现在的电话号码吗？</summary>
+          <p>不需要。你继续公示原来的号码，我们在运营商侧做呼叫转移，电话先进 AI、再接门店。不满意随时撤回，号码始终是你的。</p>
+        </details>
+        <details>
+          <summary>AI 把价格说错了怎么办？</summary>
+          <p>不会让它自由报价。知识库答案里的金额必须能在价目表里核对上，对不上就整条不播报并转人工——这就是"金额守卫"。</p>
+        </details>
+        <details>
+          <summary>多门店、连锁怎么算？数据会不会串？</summary>
+          <p>一个门店一个独立租户，账号只带门店归属，接口层面做隔离。连锁账号可以一次管理多家门店，但每家店只能看到自己的患者与通话。</p>
+        </details>
+        <details>
+          <summary>服务到期了，患者会不会打不通？</summary>
+          <p>不会。到期或停用时系统会主动关闭呼叫转移，患者拨原号码直接进诊所座机。这是刻意的降级设计。</p>
+        </details>
+        <details>
+          <summary>多久能上线？</summary>
+          <p>基础版当天开通；AI 电话通常 1–3 天，时间主要花在价目表与排班整理、话术确认和试运行验收上。</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 联系 ==================== -->
+  <section class="contact" id="contact">
+    <div class="contact-bg" aria-hidden="true"><div class="glow glow-c"></div></div>
+    <div class="wrap contact-wrap">
+      <div class="contact-copy reveal">
+        <span class="kicker light">商户合作</span>
+        <h2>先打一通试试，<br>听听 AI 怎么接你们店的电话。</h2>
+        <p>留下门店名称与电话，我们会用一个演示号码呼给你，让你以患者的身份问几个问题——再决定要不要合作。</p>
+      </div>
+
+      <div class="contact-card reveal">
+        <a class="phone-line" href="tel:13900000000">
+          <span class="phone-ico">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg>
+          </span>
+          <span class="phone-text">
+            <em>合作咨询 · 微信同号</em>
+            <strong>139 0000 0000</strong>
+          </span>
+          <span class="phone-go">拨打</span>
+        </a>
+
+        <button class="copy-line" id="copyWx" data-wx="13900000000" type="button">
+          <span class="copy-text">微信号：<code>13900000000</code></span>
+          <span class="copy-act" id="copyAct">复制</span>
+        </button>
+
+        <div class="contact-links">
+          <a href="/console.html">
+            <span>运营后台</span>
+            <small>已开通商户登录</small>
+          </a>
+          <a href="/index.html">
+            <span>产品演示</span>
+            <small>看真实界面</small>
+          </a>
+        </div>
+
+        <p class="contact-tip">服务时间 9:00–21:00 · 当天响应</p>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ==================== 页脚 ==================== -->
+<footer class="foot">
+  <div class="wrap foot-wrap">
+    <div class="foot-brand">
+      <img src="/assets/img/logo.png" alt="" width="30" height="30">
+      <div>
+        <strong>齿语 AI</strong>
+        <span>口腔机构的 AI 接线员</span>
+      </div>
+    </div>
+    <nav class="foot-links" aria-label="页脚导航">
+      <a href="#features">产品能力</a>
+      <a href="#pricing">套餐价格</a>
+      <a href="#faq">常见问题</a>
+      <a href="#contact">联系我们</a>
+    </nav>
+    <p class="foot-copy">© 2026 齿语 AI · 让每一通电话都有人接</p>
+  </div>
+</footer>
+
+<script src="/assets/js/site.js"></script>
+</body>
+</html>

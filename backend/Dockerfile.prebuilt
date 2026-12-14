@@ -1,0 +1,35 @@
+# =============================================================================
+# 预构建产物运行镜像（安装包模式，不在容器里跑 Maven）
+# -----------------------------------------------------------------------------
+# 为什么需要它：容器内执行 mvn package 需要 ~1GB 内存，2000 块的小主机/NAS
+# 很容易 OOM，甚至连带把 MySQL 杀掉。安装包自带 jar，这里只做秒级打包。
+#
+# 用法：
+#   bash deploy/build-jars.sh          # 生成 backend/prebuilt/<模块>/app.jar
+#   BACKEND_DOCKERFILE=Dockerfile.prebuilt \
+#     docker compose -f deploy/docker-compose.private.yml up -d
+# =============================================================================
+FROM eclipse-temurin:21-jre-jammy
+
+ARG MODULE=chiyu-admin
+WORKDIR /app
+
+ENV TZ=Asia/Shanghai \
+    LANG=C.UTF-8 \
+    JAVA_OPTS="-Xms256m -Xmx512m -Xss512k -XX:+UseSerialGC -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8"
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl tzdata \
+    && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -r chiyu && useradd -r -g chiyu -d /app -s /sbin/nologin chiyu
+
+COPY prebuilt/${MODULE}/app.jar /app/app.jar
+RUN mkdir -p /app/logs /app/uploads && chown -R chiyu:chiyu /app
+USER chiyu
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8080/api/v1/public/health || exit 1
+
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

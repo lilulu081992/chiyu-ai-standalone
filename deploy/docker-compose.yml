@@ -1,0 +1,214 @@
+# =============================================================================
+# 齿语 AI 生产编排（阿里云 ECS / 轻量应用服务器，2C2G 起）
+# =============================================================================
+# 设计要点：
+#   · 管理端与患者端是两个独立容器，可分别发布、分别扩容、分别限流
+#   · 两者共用一套 MySQL：表按归属划分，后续要分库时只需改连接串
+#   · MySQL 与后端都不映射到宿主机端口——只有 Nginx 对外，数据库不该公网可达
+#   · 所有口令从 .env 读取，仓库里不留默认值
+#   · 首次启动自动建表（挂载 schema 到 initdb），演示数据需手动导入
+#
+# 用法：
+#   cp .env.example .env && vim .env     # 改口令
+#   docker compose up -d --build
+# =============================================================================
+
+name: chiyu-ai
+
+services:
+  # ---------------------------------------------------------------- 数据库
+  mysql:
+    image: mysql:8.0
+    container_name: chiyu-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DB:-chiyu_ai}
+      MYSQL_USER: ${MYSQL_USER:-chiyu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      # 2C2G 上给 MySQL 留 256M 缓冲池即可，多了会和 JVM 抢内存
+      - --innodb-buffer-pool-size=256M
+      - --max-connections=60
+      # 关掉 performance_schema：小机器上它能吃掉上百兆
+      - --performance-schema=OFF
+      - --default-time-zone=+08:00
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 只在数据目录为空时执行一次：建表
+      - ../sql/schema-mysql.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks:
+      - chiyu-net
+    # 日志轮转：单文件 10MB、最多 3 份，避免长期运行把 40G 盘写满
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # 只绑 127.0.0.1：公网不可达（安全组也未放通 3306），本机 SSH 隧道进来才能连。
+    # 用法：ssh -N -L 13306:127.0.0.1:13306 root@<服务器IP>，本地客户端连 127.0.0.1:13306
+    ports:
+      - "127.0.0.1:${MYSQL_TUNNEL_PORT:-13306}:3306"
+
+  # ---------------------------------------------------------------- 管理端
+  admin-api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        MODULE: chiyu-admin
+    image: chiyu-admin:latest
+    container_name: chiyu-admin
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      PORT: 8080
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DB: ${MYSQL_DB:-chiyu_ai}
+      MYSQL_USER: ${MYSQL_USER:-chiyu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}
+      # 不设默认值：没配就启动失败，避免带弱密钥上线
+      CHIYU_JWT_SECRET: ${CHIYU_JWT_SECRET:?请在 .env 中设置 CHIYU_JWT_SECRET（≥32 字节）}
+      # 门店自带大模型 Key 的 AES-256-GCM 主密钥（v25 BYOK）。缺失时「保存 Key」直接 503：
+      # 宁可拒绝配置，也不允许明文落库。注意：此值一旦改动，库里已存的 Key 全部无法解密
+      CHIYU_LLM_KEY_SECRET: ${CHIYU_LLM_KEY_SECRET:?请在 .env 中设置 CHIYU_LLM_KEY_SECRET（大模型 Key 加密主密钥）}
+      CHIYU_CALL_CONTROL_PROVIDER: ${CHIYU_CALL_CONTROL_PROVIDER:-mock}
+      CHIYU_CALL_CONTROL_URL: ${CHIYU_CALL_CONTROL_URL:-}
+      CHIYU_CALL_CONTROL_APP_ID: ${CHIYU_CALL_CONTROL_APP_ID:-}
+      CHIYU_CALL_CONTROL_APP_SECRET: ${CHIYU_CALL_CONTROL_APP_SECRET:-}
+      # 语音能力：默认走阿里云，凭证缺失时后端启动即失败
+      CHIYU_SPEECH_PROVIDER: ${CHIYU_SPEECH_PROVIDER:-aliyun}
+      CHIYU_ALIYUN_APP_KEY: ${CHIYU_ALIYUN_APP_KEY:-}
+      CHIYU_ALIYUN_ACCESS_KEY_ID: ${CHIYU_ALIYUN_ACCESS_KEY_ID:-}
+      CHIYU_ALIYUN_ACCESS_KEY_SECRET: ${CHIYU_ALIYUN_ACCESS_KEY_SECRET:-}
+      CHIYU_ALIYUN_TOKEN: ${CHIYU_ALIYUN_TOKEN:-}
+      CHIYU_ALIYUN_TTS_VOICE: ${CHIYU_ALIYUN_TTS_VOICE:-aixia}
+      # 音频接入：网关共享密钥与采样率，未配密钥时所有媒体连接被拒绝
+      CHIYU_MEDIA_GATEWAY_TOKEN: ${CHIYU_MEDIA_GATEWAY_TOKEN:-}
+      CHIYU_MEDIA_SAMPLE_RATE: ${CHIYU_MEDIA_SAMPLE_RATE:-8000}
+      # 小程序：后台「小程序设置」生成门店码要用，与患者端同一套凭证
+      CHIYU_MINIAPP_APP_ID: ${CHIYU_MINIAPP_APP_ID:-}
+      CHIYU_MINIAPP_APP_SECRET: ${CHIYU_MINIAPP_APP_SECRET:-}
+      CHIYU_MINIAPP_MOCK_LOGIN: ${CHIYU_MINIAPP_MOCK_LOGIN:-false}
+      CHIYU_MINIAPP_QR_ENV: ${CHIYU_MINIAPP_QR_ENV:-release}
+      # 病历影像存放：local=本机卷；oss=阿里云 OSS（多实例/免备份运维）
+      # 切到 oss 后本机卷仍保留，历史片子在读取时会自动回退
+      CHIYU_STORAGE_TYPE: ${CHIYU_STORAGE_TYPE:-local}
+      CHIYU_STORAGE_ROOT: /app/uploads
+      CHIYU_STORAGE_MAX_BYTES: ${CHIYU_STORAGE_MAX_BYTES:-20971520}
+      CHIYU_OSS_ENDPOINT: ${CHIYU_OSS_ENDPOINT:-}
+      CHIYU_OSS_BUCKET: ${CHIYU_OSS_BUCKET:-}
+      CHIYU_OSS_ACCESS_KEY_ID: ${CHIYU_OSS_ACCESS_KEY_ID:-}
+      CHIYU_OSS_ACCESS_KEY_SECRET: ${CHIYU_OSS_ACCESS_KEY_SECRET:-}
+      # 切 OSS 时置 true 跑一次存量搬迁，完成后改回 false
+      CHIYU_STORAGE_MIGRATE_ON_START: ${CHIYU_STORAGE_MIGRATE_ON_START:-false}
+      # 短信：找回密码验证码、开通账号通知。console=只写日志（用户收不到）；aliyun=真实发送
+      # provider=aliyun 时必须配好签名与验证码模板，缺一项就启动失败，不静默降级
+      CHIYU_SMS_PROVIDER: ${CHIYU_SMS_PROVIDER:-console}
+      CHIYU_SMS_SIGN_NAME: ${CHIYU_SMS_SIGN_NAME:-}
+      CHIYU_SMS_TPL_VERIFY_CODE: ${CHIYU_SMS_TPL_VERIFY_CODE:-}
+      CHIYU_SMS_TPL_ACCOUNT_CREATED: ${CHIYU_SMS_TPL_ACCOUNT_CREATED:-}
+      CHIYU_SMS_TPL_PASSWORD_RESET: ${CHIYU_SMS_TPL_PASSWORD_RESET:-}
+      LOG_DIR: /app/logs
+      TZ: Asia/Shanghai
+    volumes:
+      - admin-logs:/app/logs
+      - ./data/uploads:/app/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - chiyu-net
+    # 日志轮转：单文件 10MB、最多 3 份，避免长期运行把 40G 盘写满
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # 同样不映射端口：只由 Nginx 反代访问
+
+  # ---------------------------------------------------------------- 患者端
+  patient-api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        MODULE: chiyu-patient
+    image: chiyu-patient:latest
+    container_name: chiyu-patient
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      PORT: 8080
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DB: ${MYSQL_DB:-chiyu_ai}
+      MYSQL_USER: ${MYSQL_USER:-chiyu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}
+      # 与登录态校验相关：两个应用必须使用同一个密钥，患者令牌才能被正确验签
+      CHIYU_JWT_SECRET: ${CHIYU_JWT_SECRET:?请在 .env 中设置 CHIYU_JWT_SECRET（≥32 字节）}
+      # 小程序：正式环境配 app-id/secret 且 mock-login=false
+      CHIYU_MINIAPP_APP_ID: ${CHIYU_MINIAPP_APP_ID:-}
+      CHIYU_MINIAPP_APP_SECRET: ${CHIYU_MINIAPP_APP_SECRET:-}
+      CHIYU_MINIAPP_MOCK_LOGIN: ${CHIYU_MINIAPP_MOCK_LOGIN:-false}
+      LOG_DIR: /app/logs
+      TZ: Asia/Shanghai
+    volumes:
+      - patient-logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - chiyu-net
+    # 日志轮转：单文件 10MB、最多 3 份，避免长期运行把 40G 盘写满
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------------------------------------------------------------- 网关 + 静态站
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: chiyu-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ../frontend:/usr/share/nginx/html:ro
+      - ./nginx/chiyu.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/certbot/conf:/etc/letsencrypt:ro
+      # 必须 rw：certbot 走 webroot 模式要往这里写 challenge 文件，
+      # 挂成 :ro 会让签发静默失败（nginx 能读，certbot 写不进去）
+      - ./nginx/certbot/www:/var/www/certbot:rw
+    depends_on:
+      - admin-api
+      - patient-api
+    networks:
+      - chiyu-net
+    # 日志轮转：单文件 10MB、最多 3 份，避免长期运行把 40G 盘写满
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  chiyu-net:
+    driver: bridge
+
+volumes:
+  mysql-data:
+  admin-logs:
+  patient-logs:
