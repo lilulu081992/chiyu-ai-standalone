@@ -1,0 +1,12 @@
+{
+  "appId": "com.chiyu.console.mobile",
+  "appName": "齿语AI",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}

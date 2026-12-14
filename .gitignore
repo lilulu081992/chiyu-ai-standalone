@@ -3,9 +3,10 @@ target/
 *.class
 *.jar
 !**/.mvn/wrapper/maven-wrapper.jar
-dist/
-build/
 node_modules/
+/dist/
+/build/
+!desktop/build/
 
 # ---------- 环境变量与密钥（绝对不要提交）----------
 .env

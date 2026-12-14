@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>齿语 AI</title>
+<style>
+  :root{ --brand:#0d9488; --brand-dark:#0f766e; --text:#0f172a; --sub:#64748b; }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body{
+    margin:0; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:28px 22px calc(28px + env(safe-area-inset-bottom));
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:linear-gradient(160deg,#ecfdf5 0%,#f0fdfa 45%,#f8fafc 100%);
+    color:var(--text);
+  }
+  .logo{
+    width:76px;height:76px;border-radius:22px;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(135deg,var(--brand),var(--brand-dark));
+    color:#fff;font-size:38px;font-weight:700;letter-spacing:-2px;
+    box-shadow:0 10px 26px rgba(13,148,136,.28);
+  }
+  h1{ font-size:21px; margin:16px 0 4px; letter-spacing:.5px; }
+  .sub{ color:var(--sub); font-size:12.5px; margin:0 0 26px; }
+  .card{
+    width:100%; max-width:420px; background:#fff; border-radius:18px; padding:20px 18px 16px;
+    box-shadow:0 6px 24px rgba(15,23,42,.07);
+  }
+  label{ display:block; font-size:12.5px; color:var(--sub); margin-bottom:8px; }
+  input{
+    width:100%; height:46px; border:1px solid #e2e8f0; border-radius:12px; padding:0 14px;
+    font-size:15px; color:var(--text); background:#f8fafc; outline:none;
+  }
+  input:focus{ border-color:var(--brand); background:#fff; box-shadow:0 0 0 3px rgba(13,148,136,.10); }
+  .btn{
+    width:100%; height:46px; margin-top:14px; border:none; border-radius:12px;
+    background:linear-gradient(135deg,var(--brand),var(--brand-dark)); color:#fff;
+    font-size:15px; font-weight:600; letter-spacing:.5px;
+  }
+  .btn:active{ transform:translateY(1px); }
+  .tip{ margin-top:12px; font-size:12px; line-height:1.7; color:var(--sub); }
+  .tip b{ color:var(--text); font-weight:600; }
+  .err{ margin-top:10px; font-size:12.5px; color:#dc2626; display:none; }
+  .foot{ margin-top:22px; font-size:11.5px; color:#94a3b8; text-align:center; line-height:1.7; }
+</style>
+</head>
+<body>
+  <div class="logo">齿</div>
+  <h1>齿语 AI · 运营后台</h1>
+  <p class="sub">连接诊所服务器后开始使用</p>
+
+  <div class="card">
+    <label for="addr">服务器地址</label>
+    <input id="addr" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+           placeholder="http://192.168.1.100:8088">
+    <div class="err" id="err"></div>
+    <button class="btn" id="go">进入后台</button>
+    <div class="tip">
+      填<b>安装系统那台电脑</b>的局域网地址，手机与电脑需连同一个 Wi-Fi。<br>
+      例如 <b>http://192.168.1.100:8088</b>，端口默认 8088。
+    </div>
+  </div>
+
+  <div class="foot">
+    齿语 AI 口腔门诊管理系统 · AGPL-3.0<br>
+    数据保存在你自己的服务器上
+  </div>
+
+<script>
+(function () {
+  var KEY = 'chiyu.baseUrl'
+  var input = document.getElementById('addr')
+  var err = document.getElementById('err')
+  var last = localStorage.getItem(KEY)
+  input.value = last || ''
+
+  function normalize(raw) {
+    var v = String(raw || '').trim()
+    if (!v) throw new Error('请输入服务器地址')
+    if (!/^https?:\/\//i.test(v)) v = 'http://' + v
+    var u
+    try { u = new URL(v) } catch (e) { throw new Error('地址格式不正确，例如 http://192.168.1.100:8088') }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('只支持 http / https')
+    if (!u.hostname) throw new Error('地址格式不正确')
+    u.hash = ''
+    u.search = ''
+    var s = u.toString().replace(/\/+$/, '')
+    if (/\.html?$/i.test(u.pathname)) s = s.replace(/\/[^/]*\.html?$/i, '')
+    return s
+  }
+
+  document.getElementById('go').addEventListener('click', function () {
+    err.style.display = 'none'
+    try {
+      var base = normalize(input.value)
+      localStorage.setItem(KEY, base)
+      location.replace(base + '/console.html')
+    } catch (e) {
+      err.textContent = e.message
+      err.style.display = 'block'
+    }
+  })
+
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') document.getElementById('go').click()
+  })
+})()
+</script>
+</body>
+</html>

@@ -143,6 +143,15 @@ chiyu-ai-standalone/
 │   ├── backup-private.sh       # 备份脚本
 │   └── cleanup.sh
 ├── docs/                       # 部署与使用文档
+├── desktop/                    # Electron 桌面客户端（默认连本机 8088）
+│   ├── main.js / preload.js / settings.html
+│   ├── build-mac.sh            # macOS 上构建 dmg
+│   ├── launcher/               # 免安装启动器（win / mac）
+│   └── package.json            # electron-builder 配置（win / mac / linux）
+├── mobile/                     # Capacitor 移动端壳（Android APK）
+│   ├── capacitor.config.json
+│   ├── build-apk.sh
+│   └── www/index.html          # 服务器地址设置页
 ├── tools/                      # 运维小工具
 ├── release/                    # 安装包（见 Gitee Release）
 ├── donate/                     # 打赏
@@ -160,6 +169,27 @@ chiyu-ai-standalone/
 | `chiyu-ai-standalone-x.y.z.zip` | 后端 jar + 前端文件 + deploy 编排 + 一键脚本 | 直接部署，不含编译环境 |
 
 解压后进入 `deploy/`，按上面的「三步启动」执行即可（脚本会自动加载本地镜像，无需联网构建）。
+
+---
+
+## 客户端（桌面 / 手机）
+
+系统是纯 Web 的，任何浏览器都能用。以下是可选的原生客户端，装不装都不影响使用。
+
+| 平台 | 形态 | 获取方式 |
+|---|---|---|
+| Windows | 安装包 `ChiyuConsole-Setup-1.0.0.exe` | `cd desktop && npm ci && npm run dist:win`，或从 CI 的 Artifacts 下载 |
+| macOS | `ChiyuConsole-1.0.0-mac-{x64,arm64}.dmg` | **必须在 macOS 上**：`bash desktop/build-mac.sh`，或从 CI 下载 |
+| Android | `chiyu-mobile-debug.apk` | `bash mobile/build-apk.sh`（需 Android SDK），或从 CI 下载 |
+| 任意 | 免安装启动器 | `desktop/launcher/win`、`desktop/launcher/mac` 里的脚本，双击即用 |
+
+三点说明：
+
+1. **dmg 无法在 Windows/Linux 上产出**。dmg 依赖 macOS 的 `hdiutil` 与 `codesign`，electron-builder 会直接拒绝跨平台构建 mac 目标。Windows 上请只跑 `dist:win`。
+2. **APK 需要 Android SDK**（JDK 21 + platform-tools + platforms;android-34 + build-tools;34.0.0）。没装的话 `build-apk.sh` 会给出提示。
+3. CI 已配好三平台构建：`.github/workflows/build-clients.yml`，手动触发或打 `v*` 标签即可，产物在 Artifacts 里。Gitee 用户可把同一份 YAML 挪到 Gitee Go 使用。
+
+桌面端默认连 `http://localhost:8088`（客户端与服务同机时零配置）；服务在别的机器上时，首次启动连不上会自动跳到设置页，填局域网地址即可。移动端首次启动会让你填服务器地址，填一次就会记住。
 
 ---
 

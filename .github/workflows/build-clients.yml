@@ -1,0 +1,81 @@
+name: build-clients
+
+# 三平台客户端构建：Windows 安装包、macOS dmg、Android APK
+# 本地产不出 dmg（需要 macOS 的 hdiutil），也常因 Electron 二进制下载慢而卡住，
+# 放在 CI 上构建最省事。产物在 Actions 页面的 Artifacts 里下载。
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install deps
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Build installer
+        working-directory: desktop
+        run: npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: desktop/release/*.exe
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install deps
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Build dmg
+        working-directory: desktop
+        run: npm run dist:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install deps
+        working-directory: mobile
+        run: npm install --no-audit --no-fund
+      - name: Add android platform
+        working-directory: mobile
+        run: npx cap add android
+      - name: Sync web assets
+        working-directory: mobile
+        run: npx cap sync android
+      - name: Build apk
+        working-directory: mobile/android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: mobile/android/app/build/outputs/apk/debug/*.apk

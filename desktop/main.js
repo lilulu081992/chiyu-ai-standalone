@@ -12,6 +12,12 @@ const fs = require('fs')
 
 let mainWindow = null
 
+/**
+ * 单机版的默认地址：客户端与服务器装在同一台机器上时无需任何配置。
+ * 连不上会自动落到设置页，用户可改成局域网 IP 或云端地址。
+ */
+const DEFAULT_BASE_URL = 'http://localhost:8088'
+
 function configFile() {
   return path.join(app.getPath('userData'), 'config.json')
 }
@@ -181,17 +187,14 @@ function createWindow() {
   })
 
   const cfg = readConfig()
-  if (cfg.baseUrl) {
-    mainWindow.loadURL(consoleUrlFor(cfg.baseUrl))
-  } else {
-    openSettings()
-  }
+  // 单机版默认直连本机服务；公司/多店再在设置页改成对应地址
+  mainWindow.loadURL(consoleUrlFor(cfg.baseUrl || DEFAULT_BASE_URL)).catch(() => openSettings())
   buildMenu()
 }
 
 ipcMain.handle('config:get', () => {
   const cfg = readConfig()
-  return { baseUrl: cfg.baseUrl || '' }
+  return { baseUrl: cfg.baseUrl || DEFAULT_BASE_URL, isDefault: !cfg.baseUrl }
 })
 
 ipcMain.handle('config:save', (event, input) => {
