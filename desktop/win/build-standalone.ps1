@@ -145,6 +145,11 @@ $readme = @"
   · 端口被占：程序会自动往后找空闲端口，实际端口见 logs\launcher.log
   · 想彻底重置：删掉 data 目录，下次启动会重新建库
 
+七、技术支持
+  手机 / 微信：19243092208（同号）
+  微信号：chiyu_ai1
+  加微信请说明来意（如「齿语 AI 部署」）
+
 许可证 AGPL-3.0
 "@
 Set-Content -LiteralPath (Join-Path $OutDir '使用说明.txt') -Value $readme -Encoding UTF8

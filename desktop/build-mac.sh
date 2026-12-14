@@ -161,6 +161,10 @@ cat > "$DMG_ROOT/使用说明.txt" <<'TXT'
 常见问题
   启动失败先看 ~/Library/Application Support/ChiyuConsole/data/logs/launcher.log
 
+技术支持
+  手机 / 微信：19243092208（同号）
+  微信号：chiyu_ai1
+
 许可证 AGPL-3.0
 TXT
 ln -s /Applications "$DMG_ROOT/Applications"
