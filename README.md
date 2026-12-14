@@ -192,8 +192,8 @@ chiyu-ai-standalone/
 | **Windows 单机版**（推荐） | 自带 Java 运行时 + H2 数据库，双击即用，无服务器概念 | [Releases](../../releases) 里的 `ChiyuConsole-Standalone-1.0.0-win-x64.zip` |
 | 局域网多机 | 单机版那台电脑当主机，其余电脑浏览器访问 `http://主机IP:18088` | 无需安装 |
 | Electron 桌面壳 | 连远程服务器时用，跨三平台 | `cd desktop && npm ci && npm run dist:win` |
-| macOS | `.app` / dmg | **必须在 macOS 上**：`bash desktop/build-mac.sh` |
-| Android | WebView 壳，填服务器地址 | `bash mobile/build-apk.sh`（需 Android SDK） |
+| **macOS 单机版** | 同样是自带 Java 运行时 + H2 文件库的 `.app`，双击即用 | **必须在 macOS 上**：`bash desktop/build-mac.sh` |
+| Android | 手机跑不了 JVM 后端，只能当局域网客户端连主机 | `bash mobile/build-apk.sh`（需 Android SDK） |
 
 ### Windows 单机版是怎么做的
 
@@ -207,11 +207,25 @@ chiyu-ai-standalone/
 
 关键设计取舍：`data.sql` 是全量 `DELETE+INSERT`，所以初始化只跑一次，之后固定 `never`，否则每次启动都会把业务数据冲掉。
 
-### 其他平台为什么不能在这里出包
+自己出包（需要 JDK 21+ 与 Maven）：
 
-- **dmg**：依赖 macOS 的 `hdiutil` 与 `codesign`，electron-builder 明确拒绝跨平台构建，物理上无法在 Windows 产出
-- **APK**：需要 Android SDK（android.jar + build-tools），本机未安装
-- 两者都已在 `.github/workflows/build-clients.yml` 里配好 CI job，推到 GitHub 触发 Actions 即可出包
+```powershell
+powershell -ExecutionPolicy Bypass -File desktop\win\build-standalone.ps1
+```
+
+脚本会依次完成：`mvn package` → `jlink` 裁运行时 → 下载 WebView2 SDK → `csc` 编译外壳 → 组装目录 → 打 zip。产物在 `release/`，与网上下载的完全一致。
+
+### macOS 单机版的构建
+
+macOS 版和 Windows 版是同一套结构，只是换了个外壳：
+
+- `desktop/build-mac.sh` 会用 `jlink` 裁出 Mac 版运行时，和 `chiyu-admin.jar` 一起塞进 `齿语AI.app`
+- 启动脚本负责：找空闲端口 → 首次建库 → 起 Java → 轮询健康检查 → 打开浏览器
+- 数据落在 `~/Library/Application Support/ChiyuConsole/data`，Dock 右键退出即停服务
+
+dmg 依赖 macOS 的 `hdiutil` 与 `codesign`，只能在 Mac 上出包（Apple Silicon 与 Intel 各出一次）。CI 里已有 `macos` job，推到 GitHub 也能直接拿到 dmg。
+
+**Android 为什么不是单机版**：手机上没有 Java 运行时，也跑不动 8 核的 Spring Boot + 文件数据库，所以 APK 的定位只能是「同一局域网内连诊所主机」的客户端。真想脱离服务器，只能在手机上重写一套原生 App，那是另一个项目的工作量。APK 构建需要 Android SDK，CI 的 `android` job 已配好。
 
 ---
 

@@ -1,8 +1,9 @@
 name: build-clients
 
-# 三平台客户端构建：Windows 安装包、macOS dmg、Android APK
-# 本地产不出 dmg（需要 macOS 的 hdiutil），也常因 Electron 二进制下载慢而卡住，
-# 放在 CI 上构建最省事。产物在 Actions 页面的 Artifacts 里下载。
+# 单机版客户端构建。
+# Windows 与 macOS 都是「自带 Java 运行时 + H2 文件库」的真单机版，
+# 只是外壳不同：Windows 用 .NET + WebView2，macOS 用 .app + 启动脚本。
+# 本地产不出 dmg（需要 macOS 的 hdiutil），所以 macOS 交给 CI 最省事。
 
 on:
   workflow_dispatch:
@@ -15,41 +16,32 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-java@v4
         with:
-          node-version: '20'
-      - name: Install deps
-        working-directory: desktop
-        run: npm ci --no-audit --no-fund
-      - name: Build installer
-        working-directory: desktop
-        run: npm run dist:win
+          distribution: temurin
+          java-version: '21'
+      - name: Build portable package
+        shell: pwsh
+        run: ./desktop/win/build-standalone.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-installer
-          path: desktop/release/*.exe
+          name: windows-standalone
+          path: release/ChiyuConsole-Standalone-*-win-x64.zip
 
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-java@v4
         with:
-          node-version: '20'
-      - name: Install deps
-        working-directory: desktop
-        run: npm ci --no-audit --no-fund
+          distribution: temurin
+          java-version: '21'
       - name: Build dmg
-        working-directory: desktop
-        run: npm run dist:mac
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: bash desktop/build-mac.sh
       - uses: actions/upload-artifact@v4
         with:
           name: macos-dmg
-          path: |
-            desktop/release/*.dmg
-            desktop/release/*.zip
+          path: release/*.dmg
 
   android:
     runs-on: ubuntu-latest

@@ -50,14 +50,15 @@
   <p class="sub">连接诊所服务器后开始使用</p>
 
   <div class="card">
-    <label for="addr">服务器地址</label>
+    <label for="addr">诊所主机的局域网地址</label>
     <input id="addr" type="url" inputmode="url" autocomplete="off" spellcheck="false"
-           placeholder="http://192.168.1.100:8088">
+           placeholder="http://192.168.1.100:18088">
     <div class="err" id="err"></div>
     <button class="btn" id="go">进入后台</button>
     <div class="tip">
-      填<b>安装系统那台电脑</b>的局域网地址，手机与电脑需连同一个 Wi-Fi。<br>
-      例如 <b>http://192.168.1.100:8088</b>，端口默认 8088。
+      填<b>跑着单机版的那台电脑</b>的局域网地址，手机与电脑需连同一个 Wi-Fi。<br>
+      例如 <b>http://192.168.1.100:18088</b>，端口一般是 18088（被占用时会往后顺延，<br>
+      实际端口见那台电脑 <b>logs\launcher.log</b>）。
     </div>
   </div>
 
@@ -79,7 +80,7 @@
     if (!v) throw new Error('请输入服务器地址')
     if (!/^https?:\/\//i.test(v)) v = 'http://' + v
     var u
-    try { u = new URL(v) } catch (e) { throw new Error('地址格式不正确，例如 http://192.168.1.100:8088') }
+    try { u = new URL(v) } catch (e) { throw new Error('地址格式不正确，例如 http://192.168.1.100:18088') }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('只支持 http / https')
     if (!u.hostname) throw new Error('地址格式不正确')
     u.hash = ''
