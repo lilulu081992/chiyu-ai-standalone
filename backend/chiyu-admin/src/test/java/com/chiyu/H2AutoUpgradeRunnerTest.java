@@ -1,0 +1,132 @@
+package com.chiyu;
+
+import com.chiyu.config.H2AutoUpgradeRunner;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 单机版老库升级验证。
+ * <p>
+ * 这里模拟的是「用户已经装了 v40 桌面版、库里是旧结构」的场景：先按旧结构建表，
+ * 再跑升级器，确认新列、新表、唯一索引、权限种子都补上了，而且第二次启动不重复执行。
+ * <p>
+ * 为什么值得单独测：这段代码只在「老用户升级」这一条路径上执行，日常开发和 CI
+ * 用全新 schema 建库永远走不到它；一旦脚本写错（比如用了 MySQL 独有的
+ * {@code ADD COLUMN IF NOT EXISTS} 之外的写法、或 MERGE 语法不对），
+ * 表现是老用户双击升级后直接白屏，而不是测试失败。所以必须显式覆盖。
+ */
+class H2AutoUpgradeRunnerTest {
+
+    private DriverManagerDataSource freshOldDatabase() {
+        String url = "jdbc:h2:mem:upg_" + UUID.randomUUID().toString().replace("-", "")
+                + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        DriverManagerDataSource ds = new DriverManagerDataSource(url, "sa", "");
+        ds.setDriverClassName("org.h2.Driver");
+        JdbcTemplate jdbc = new JdbcTemplate(ds);
+
+        // ---- 旧结构（v40）：刻意不包含任何 v41 的列与表 ----
+        jdbc.execute("CREATE TABLE appointment (id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL,"
+                + " patient_id BIGINT, doctor_id BIGINT, appoint_date DATE, appoint_time VARCHAR(8),"
+                + " status VARCHAR(32), notified TINYINT NOT NULL DEFAULT 0)");
+        jdbc.execute("CREATE TABLE doctor_shift (id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL,"
+                + " doctor_id BIGINT, shift_date DATE, start_time VARCHAR(8), end_time VARCHAR(8),"
+                + " slot_minutes INT, status VARCHAR(16))");
+        jdbc.execute("CREATE TABLE oral_exam_finding (id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL,"
+                + " exam_id BIGINT, tooth_code VARCHAR(8), symptom VARCHAR(200))");
+        jdbc.execute("CREATE TABLE denture_order (id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL,"
+                + " order_no VARCHAR(32), status VARCHAR(16))");
+        jdbc.execute("CREATE TABLE sys_permission (id BIGINT PRIMARY KEY, code VARCHAR(64), name VARCHAR(64),"
+                + " type VARCHAR(16), parent_code VARCHAR(64), path VARCHAR(64), icon VARCHAR(32),"
+                + " sort INT, status TINYINT)");
+        jdbc.execute("CREATE TABLE sys_role_permission (id BIGINT PRIMARY KEY,"
+                + " role_code VARCHAR(32), perm_code VARCHAR(64))");
+        return ds;
+    }
+
+    @Test
+    @DisplayName("老库启动升级：补列、建表、建索引、灌权限，且重复执行无副作用")
+    void upgradesOldStandaloneDatabase() {
+        DriverManagerDataSource ds = freshOldDatabase();
+        JdbcTemplate jdbc = new JdbcTemplate(ds);
+        H2AutoUpgradeRunner runner = new H2AutoUpgradeRunner(jdbc, ds);
+
+        assertDoesNotThrow(() -> runner.run(null));
+
+        // 1) 预约新列可读（能 SELECT 就说明列存在且类型可映射）
+        List<?> rows = jdbc.queryForList("SELECT visit_type, est_minutes, chair_id, queue_no FROM appointment");
+        assertTrue(rows.isEmpty(), "旧库没有预约数据，查询应返回空集合");
+
+        // 2) 排班、牙周、技工单的新列
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT chair_id, template_id FROM doctor_shift"));
+        assertDoesNotThrow(() -> jdbc.queryForList(
+                "SELECT pocket_depth, mobility, bleeding, attachment_loss, furcation FROM oral_exam_finding"));
+        assertDoesNotThrow(() -> jdbc.queryForList(
+                "SELECT sla_due, stage, cost_material, cost_labor FROM denture_order"));
+
+        // 3) 三张新表
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT id, code, status, sort_no FROM chair"));
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT id, weekday, start_time FROM shift_template"));
+        assertDoesNotThrow(() -> jdbc.queryForList(
+                "SELECT id, appointment_id, notice_type, status FROM appointment_notice"));
+
+        // 4) 排队号唯一索引真的生效（并发重号靠它兜底，只建表不建索引等于没防住）
+        jdbc.update("INSERT INTO appointment (id, tenant_id, appoint_date, queue_no) VALUES (1, 1001, DATE '2026-12-14', 1)");
+        assertThrows(DataAccessException.class, () -> jdbc.update(
+                "INSERT INTO appointment (id, tenant_id, appoint_date, queue_no) VALUES (2, 1001, DATE '2026-12-14', 1)"),
+                "同店同日同号应被唯一索引拒绝");
+        // NULL 不参与唯一性：存量预约（未叫号）可以有多条
+        assertDoesNotThrow(() -> jdbc.update(
+                "INSERT INTO appointment (id, tenant_id, appoint_date) VALUES (3, 1001, DATE '2026-12-14')"));
+        assertDoesNotThrow(() -> jdbc.update(
+                "INSERT INTO appointment (id, tenant_id, appoint_date) VALUES (4, 1001, DATE '2026-12-14')"));
+
+        // 5) 权限种子：老用户不重跑 data.sql，只能靠升级脚本补
+        Integer perms = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM sys_permission WHERE code IN"
+                        + " ('ops:schedule:chair','ops:schedule:template','clinic:oralexam:perio')",
+                Integer.class);
+        assertEquals(3, perms, "三个 v41 权限点必须存在，否则新按钮点了就 403");
+        Integer granted = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM sys_role_permission WHERE perm_code = 'ops:schedule:chair'",
+                Integer.class);
+        assertEquals(3, granted, "三个内置角色都应默认拿到椅位管理权限");
+
+        // 6) 幂等：第二次启动不再执行（标记表只有一行，且不抛异常）
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(1) FROM schema_upgrade", Integer.class));
+        assertDoesNotThrow(() -> runner.run(null));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(1) FROM schema_upgrade", Integer.class),
+                "升级记录不应被重复写入");
+    }
+
+    @Test
+    @DisplayName("非 H2 数据库即使误开开关也不执行 DDL")
+    void skipsNonH2Database() {
+        // 用一个 H2 之外的连接太麻烦，这里直接验证「判定逻辑走了跳过分支」：
+        // 把 DataSource 伪装成产品名不含 H2 的实现，run 应静默返回且不建标记表
+        DriverManagerDataSource ds = freshOldDatabase();
+        JdbcTemplate jdbc = new JdbcTemplate(ds);
+        H2AutoUpgradeRunner runner = new H2AutoUpgradeRunner(jdbc, ds) {
+            @Override
+            protected String databaseProduct() {
+                return "MySQL";
+            }
+        };
+        assertDoesNotThrow(() -> runner.run(null));
+
+        Integer markers = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM information_schema.tables WHERE LOWER(table_name) = 'schema_upgrade'",
+                Integer.class);
+        assertEquals(0, markers, "非 H2 环境不应建标记表，更不应改结构");
+    }
+}

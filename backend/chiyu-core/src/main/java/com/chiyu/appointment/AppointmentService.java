@@ -168,6 +168,9 @@ public class AppointmentService {
         appt.setIdempotencyKey(key);
         appt.setStatus("CONFIRMED");
         appt.setNotified(0);
+        // 电话/自助预约无法可靠判断初诊复诊，先落 FIRST，由前台在到诊时改；
+        // 显式赋值而不是依赖库默认值，避免 H2 与 MySQL 默认值口径不一致时读出 null。
+        appt.setVisitType("FIRST");
         appt.setCreatedAt(LocalDateTime.now());
         appt.setUpdatedAt(LocalDateTime.now());
 

@@ -12,6 +12,7 @@ import com.chiyu.domain.LabVendor;
 import com.chiyu.dto.DentureCommands.OrderCommand;
 import com.chiyu.dto.DentureCommands.OrderStatusCommand;
 import com.chiyu.dto.DentureCommands.PresetCommand;
+import com.chiyu.dto.DentureCommands.StageCommand;
 import com.chiyu.dto.DentureCommands.VendorCommand;
 import com.chiyu.dto.DentureCommands.VendorStatusCommand;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -77,6 +78,24 @@ public class DentureController {
     @PutMapping("/orders/{id}/status")
     public R<OrderView> changeStatus(@PathVariable Long id, @RequestBody OrderStatusCommand cmd) {
         return R.ok(service.changeStatus(id, cmd));
+    }
+
+    /**
+     * 推进技工生产节点（v41）：下单 → 回件 → 试戴 → 完成，返工必须重新回件。
+     * 与 {@code /status} 是两条线：status 是物流交付状态，stage 是加工厂生产节点。
+     */
+    @RequiresPerm(Perm.DENTURE_MANAGE)
+    @Audited(action = "CLINIC_DENTURE_STAGE", targetType = "DENTURE_ORDER", targetIdArg = 0)
+    @PutMapping("/orders/{id}/stage")
+    public R<OrderView> changeStage(@PathVariable Long id, @RequestBody StageCommand cmd) {
+        return R.ok(service.changeStage(id, cmd));
+    }
+
+    /** SLA 超期清单：已过交期且未走完生产节点的单 */
+    @RequiresPerm(Perm.DENTURE_VIEW)
+    @GetMapping("/sla")
+    public R<List<OrderView>> sla() {
+        return R.ok(service.slaAlerts(null));
     }
 
     @RequiresPerm(Perm.DENTURE_MANAGE)

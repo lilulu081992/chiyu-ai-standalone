@@ -43,13 +43,16 @@ public class OralExamService {
     private final OralExamMapper examMapper;
     private final OralExamFindingMapper findingMapper;
     private final ClinicPatientMapper patientMapper;
+    private final com.chiyu.auth.PermissionRegistry permissionRegistry;
 
     public OralExamService(OralExamMapper examMapper,
                            OralExamFindingMapper findingMapper,
-                           ClinicPatientMapper patientMapper) {
+                           ClinicPatientMapper patientMapper,
+                           com.chiyu.auth.PermissionRegistry permissionRegistry) {
         this.examMapper = examMapper;
         this.findingMapper = findingMapper;
         this.patientMapper = patientMapper;
+        this.permissionRegistry = permissionRegistry;
     }
 
     /** 主记录 + 逐牙发现，前端一次请求就能渲染列表与详情。 */
@@ -94,7 +97,7 @@ public class OralExamService {
         }
         List<ExamDetail> out = new ArrayList<>(exams.size());
         for (OralExam e : exams) {
-            out.add(new ExamDetail(e, grouped.getOrDefault(e.getId(), List.of())));
+            out.add(new ExamDetail(e, withRisk(grouped.getOrDefault(e.getId(), List.of()))));
         }
         return out;
     }
@@ -102,7 +105,7 @@ public class OralExamService {
     public ExamDetail detail(Long id) {
         OralExam e = mustExist(id);
         Map<Long, List<OralExamFinding>> grouped = findingsOf(List.of(id));
-        return new ExamDetail(e, grouped.getOrDefault(id, List.of()));
+        return new ExamDetail(e, withRisk(grouped.getOrDefault(id, List.of())));
     }
 
     @Transactional
@@ -126,7 +129,7 @@ public class OralExamService {
         for (OralExamFinding f : findings) {
             findingMapper.insert(f);
         }
-        return new ExamDetail(e, findings);
+        return new ExamDetail(e, withRisk(findings));
     }
 
     private List<OralExamFinding> buildFindings(OralExam exam, List<OralExamFindingCommand> commands) {
@@ -139,6 +142,7 @@ public class OralExamService {
         Set<String> seen = new HashSet<>();
         List<OralExamFinding> rows = new ArrayList<>(commands.size());
         LocalDateTime now = LocalDateTime.now();
+        boolean perioTouched = false;
         for (OralExamFindingCommand c : commands) {
             String code = ToothCodes.normalizeOrNull(c.toothCode());
             if (code == null) {
@@ -155,10 +159,60 @@ public class OralExamService {
             f.setSeverity(severity(c.severity()));
             f.setSuggestTime(optionalText(c.suggestTime(), "建议时间", 64));
             f.setNote(optionalText(c.note(), "牙位备注", 200));
+            // v41 牙周指标：范围校验，超范围直接拒绝而不是静默截断——
+            // 病历数字被悄悄改小比报错更危险。
+            f.setPocketDepth(range(c.pocketDepth(), "牙周袋深度", 0, 15));
+            f.setMobility(range(c.mobility(), "松动度", 0, 3));
+            f.setBleeding(range(c.bleeding(), "探诊出血", 0, 1));
+            f.setAttachmentLoss(range(c.attachmentLoss(), "附着丧失", 0, 15));
+            f.setFurcation(range(c.furcation(), "根分叉病变", 0, 3));
+            if (c.pocketDepth() != null || c.mobility() != null || c.bleeding() != null
+                    || c.attachmentLoss() != null || c.furcation() != null) {
+                perioTouched = true;
+            }
             f.setCreatedAt(now);
             rows.add(f);
         }
+        // 录了牙周指标才校验权限：没有该权限的角色仍可正常写普通检查所见，
+        // 不会被这次升级挡住原有工作流。
+        if (perioTouched) {
+            requirePerioPerm();
+        }
         return rows;
+    }
+
+    /**
+     * 牙周指标权限校验。
+     * <p>
+     * 服务层再校验一次而不是只靠前端隐藏：直接调接口也要被拦住。
+     * 无登录上下文（后台任务、单元测试内部调用）时跳过，与 {@code OpsSupport.operator()} 的兜底口径一致。
+     */
+    private void requirePerioPerm() {
+        if (com.chiyu.auth.AuthContext.get() == null) {
+            return;
+        }
+        Long tenantId = TenantContext.get();
+        String role = com.chiyu.auth.AuthContext.require().roleIn(tenantId);
+        if (!permissionRegistry.permsOf(role).contains("clinic:oralexam:perio")) {
+            throw new BizException(403, "没有牙周指标录入权限，请联系管理员授权");
+        }
+    }
+
+    /** 计算并回填牙周风险指数（只读字段，不落库） */
+    private List<OralExamFinding> withRisk(List<OralExamFinding> findings) {
+        findings.forEach(PerioRisk::apply);
+        return findings;
+    }
+
+    /** 可空整数范围校验：null 放行，越界抛 400 */
+    private Integer range(Integer value, String label, int min, int max) {
+        if (value == null) {
+            return null;
+        }
+        if (value < min || value > max) {
+            throw new BizException(400, label + "应在 " + min + " 到 " + max + " 之间");
+        }
+        return value;
     }
 
     /** 可空文本：空串归一为 null，超长直接拒绝。 */

@@ -1249,3 +1249,82 @@ input.dt-ph::-webkit-calendar-picker-indicator{opacity:.72}
   border-radius:6px;padding:2px 4px;font-weight:600}
 .sched-day-cell.sel .cnt{background:rgba(255,255,255,.26);color:#fff}
 .sched-cal footer{border-top:1px solid var(--border);color:var(--text-mute)}
+
+/* ============================================================
+   v41 椅位 / 排班模板 / 叫号屏 / 牙周 / 技工 SLA
+   ------------------------------------------------------------
+   这一组样式服务的都是「同一屏上信息密度变高」的场景：
+   叫号屏要在 3 米外看得清，椅位号格要在窄列里塞下患者与号票，
+   牙周五项要在一条逐牙行里排开。所以这里优先保证可读性与点中面积，
+   不做装饰性动效。
+   ============================================================ */
+
+/* ---------- 候诊叫号屏 ---------- */
+.queue-board-body{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:20px;align-items:stretch}
+.queue-now{padding:18px 20px;border-radius:12px;background:#f6fbfa;
+  border:1px solid var(--border);display:flex;flex-direction:column;justify-content:center;gap:6px}
+.queue-now-label{font-size:12px;color:var(--text-sub);letter-spacing:.06em}
+/* 号票数字是这一屏唯一的"远处可读"元素，用等宽数字避免位数变化时抖动 */
+.queue-now-no{font-size:58px;line-height:1.05;font-weight:700;color:var(--primary);
+  font-variant-numeric:tabular-nums;letter-spacing:-1.5px}
+.queue-now-meta{font-size:12.5px;color:var(--text-sub)}
+.queue-board-side{display:flex;flex-direction:column;gap:8px;justify-content:center}
+.queue-board-stat{display:flex;align-items:baseline;justify-content:space-between;
+  padding:9px 12px;border-radius:10px;background:#fafcfc;border:1px solid var(--border)}
+.queue-board-stat span{font-size:12px;color:var(--text-sub)}
+.queue-board-stat b{font-size:19px;font-variant-numeric:tabular-nums;color:var(--text)}
+.queue-board-list{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px;
+  padding-top:12px;border-top:1px dashed var(--border)}
+.queue-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;
+  background:#fafcfc;border:1px solid var(--border);font-size:12px;color:var(--text)}
+.queue-chip b{font-variant-numeric:tabular-nums;color:var(--text-sub);font-weight:600}
+.queue-chip.called{background:var(--primary-light);border-color:rgba(13,128,121,.28)}
+.queue-chip.called b{color:var(--primary-dark)}
+.queue-chip i{font-style:normal;font-size:11px;color:var(--text-sub)}
+/* 列表/详情里的号票：小一号的等宽数字，与叫号屏同一视觉语言 */
+.queue-no{display:inline-block;min-width:22px;text-align:center;font-variant-numeric:tabular-nums;
+  color:var(--primary-dark);background:var(--primary-light);border-radius:6px;padding:1px 6px}
+@media(max-width:820px){
+  .queue-board-body{grid-template-columns:1fr}
+  .queue-now-no{font-size:44px}
+}
+
+/* ---------- 椅位号格 ---------- */
+/* 列头是椅位编号：窄屏靠横向滚动，不做列折叠，折叠会让"哪格是哪把椅"失去对应 */
+.chair-grid{min-width:520px}
+.chair-grid th{white-space:nowrap;text-align:left;vertical-align:top}
+.chair-grid .chair-time-col{width:78px;white-space:nowrap;
+  font-variant-numeric:tabular-nums;color:var(--text-sub)}
+.chair-cell{vertical-align:top;min-width:112px}
+.chair-cell .sub{display:block;font-size:11px;color:var(--text-sub);line-height:1.5}
+.chair-cell.booked{background:#f7fcfb}
+.chair-cell.booked b{display:block;font-size:12.5px;color:var(--text);margin-bottom:2px}
+.chair-cell.free{background:#fff}
+.chair-cell.none{background:#fcfdfd}
+/* 号格里的迷你按钮：格宽有限，点击面积仍要 ≥28px 高 */
+.mini{display:inline-flex;align-items:center;justify-content:center;
+  min-height:28px;padding:4px 9px;border-radius:7px;border:1px solid var(--border);
+  background:#fff;color:var(--primary);font-family:inherit;font-size:12px;cursor:pointer;
+  transition:background .14s,border-color .14s,color .14s}
+.mini:hover{background:var(--primary-light);border-color:var(--primary)}
+.mini.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.mini.primary:hover{background:var(--primary-dark);border-color:var(--primary-dark)}
+
+/* ---------- 牙周指标 ---------- */
+/* 五项指标横向成组、窄输入框，和"所见/建议"这些自由文本在视觉上分层 */
+.perio-group{display:inline-flex;gap:4px;flex:none;padding:3px 6px;border-radius:8px;
+  background:#f7fbfa;border:1px dashed var(--border)}
+.finding-row .perio-group input{width:52px;padding:7px 6px;text-align:center;font-size:12px;
+  font-variant-numeric:tabular-nums}
+.finding-row .perio-group input::placeholder{font-size:10.5px;color:#9aa7b2}
+@media(max-width:640px){
+  .finding-row .perio-group{width:100%;justify-content:space-between}
+  .finding-row .perio-group input{flex:1 1 0;width:auto}
+}
+
+/* ---------- 技工单 SLA / 毛利 ---------- */
+/* 超期行整行淡红底：比只标一个 tag 更容易在长列表里被扫到 */
+table.compact tbody tr.row-overdue td{background:#fffafa}
+table.compact tbody tr.row-overdue:hover td{background:#fdf1f0}
+.text-danger{color:#9e3c37}
+.text-ok{color:#0b5f47}

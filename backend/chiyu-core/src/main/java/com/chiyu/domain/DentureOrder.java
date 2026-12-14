@@ -63,6 +63,16 @@ public class DentureOrder {
 
     private String status;
 
+    // ---- v41 SLA 与成本 ----
+    /** SLA 交期：超过该日期未到「完成」即视为超期，用于加工厂时效考核 */
+    private LocalDate slaDue;
+    /** 生产节点：ORDER_SENT / RETURNED / TRY_IN / REWORK / DONE（与 status 并存，语义不同） */
+    private String stage;
+    /** 材料成本（整单） */
+    private BigDecimal costMaterial;
+    /** 人工成本（整单） */
+    private BigDecimal costLabor;
+
     private Integer deleted;
 
     private String note;

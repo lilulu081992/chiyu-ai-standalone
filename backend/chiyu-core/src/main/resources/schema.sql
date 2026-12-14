@@ -281,6 +281,11 @@ CREATE TABLE IF NOT EXISTS appointment (
     status               VARCHAR(32),
     fail_reason          VARCHAR(255),
     notified             TINYINT      NOT NULL DEFAULT 0,
+    -- v41：初诊/复诊、预计时长、椅位、排队号（均可空，旧行读出为 FIRST / NULL）
+    visit_type           VARCHAR(16)  DEFAULT 'FIRST',
+    est_minutes          INT,
+    chair_id             BIGINT,
+    queue_no             INT,
     created_at           DATETIME,
     updated_at           DATETIME,
     PRIMARY KEY (id),
@@ -288,6 +293,11 @@ CREATE TABLE IF NOT EXISTS appointment (
 );
 
 CREATE INDEX IF NOT EXISTS idx_appoint_patient ON appointment (tenant_id, patient_id, appoint_date);
+
+-- v41 叫号：同店同日排队号唯一。queue_no 为 NULL 时不受约束（MySQL 与 H2 均按「NULL 互不相等」处理），
+-- 因此存量预约不受影响，只有真正叫过号的单据才纳入唯一性校验，并发重号由数据库兜底。
+CREATE UNIQUE INDEX IF NOT EXISTS uk_appointment_queue
+    ON appointment (tenant_id, appoint_date, queue_no);
 
 CREATE TABLE IF NOT EXISTS usage_record (
     id                BIGINT      NOT NULL,
@@ -665,6 +675,10 @@ CREATE TABLE IF NOT EXISTS doctor_shift (
     slot_minutes  INT           DEFAULT 30,
     status        VARCHAR(16)   NOT NULL DEFAULT 'NORMAL',
     reason        VARCHAR(255),
+    -- v41：椅位与生成来源模板。刻意不纳入唯一键——uk_shift_slot 已保证「同医同时段唯一」，
+    -- 纳入椅位会放宽约束引发双订；椅位冲突仅在应用层做前置提示。
+    chair_id      BIGINT,
+    template_id   BIGINT,
     created_by    VARCHAR(64),
     created_at    DATETIME,
     updated_at    DATETIME,
@@ -1042,6 +1056,12 @@ CREATE TABLE IF NOT EXISTS oral_exam_finding (
     severity     VARCHAR(16),
     suggest_time VARCHAR(64),
     note         VARCHAR(200),
+    -- v41 牙周专科指标（均可空：旧记录不回溯，风险指数由读时按口径计算，不落冗余列）
+    pocket_depth    INT      COMMENT '牙周袋深度 mm，0-15',
+    mobility        TINYINT  COMMENT '松动度 0-3',
+    bleeding        TINYINT  COMMENT '探诊出血 0/1',
+    attachment_loss INT      COMMENT '附着丧失 mm，0-15',
+    furcation       TINYINT  COMMENT '根分叉病变 0-3',
     created_at   DATETIME,
     PRIMARY KEY (id),
     CONSTRAINT uk_oral_finding_tooth UNIQUE (exam_id, tooth_code)
@@ -1271,6 +1291,12 @@ CREATE TABLE IF NOT EXISTS denture_order (
     try_in_date       DATE,
     completed_date    DATE,
     status            VARCHAR(16)   NOT NULL DEFAULT 'ORDERED',
+    -- v41：SLA 与成本核算。stage 与 status 并存：status 是历史物流状态机（不改），
+    -- stage 是技工生产节点（下单→回件→试戴→返工→完成），用于考核节点时效与不可跳级。
+    sla_due           DATE,
+    stage             VARCHAR(16),
+    cost_material     DECIMAL(10,2) NOT NULL DEFAULT 0,
+    cost_labor        DECIMAL(10,2) NOT NULL DEFAULT 0,
     deleted           TINYINT       NOT NULL DEFAULT 0,
     note              VARCHAR(500),
     created_by        VARCHAR(64),
@@ -1652,3 +1678,61 @@ CREATE TABLE IF NOT EXISTS hotword (
     CONSTRAINT uk_hotword UNIQUE (tenant_id, word)
 );
 CREATE INDEX IF NOT EXISTS idx_hotword_cat ON hotword (tenant_id, category, enabled);
+
+-- ==================== v41：椅位、排班模板与预约提醒 ====================
+-- 椅位字典：口腔门诊的核心资源维度（牙椅），与诊室解耦（一个诊室可放多把牙椅）。
+CREATE TABLE IF NOT EXISTS chair (
+    id         BIGINT       NOT NULL,
+    tenant_id  BIGINT       NOT NULL,
+    code       VARCHAR(16)  NOT NULL,
+    name       VARCHAR(32),
+    room       VARCHAR(32),
+    status     TINYINT      NOT NULL DEFAULT 1,
+    sort_no    INT          NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_chair_code UNIQUE (tenant_id, code)
+);
+CREATE INDEX IF NOT EXISTS idx_chair_status ON chair (tenant_id, status, sort_no);
+
+-- 排班模板：医生 × 星期 × 时段，按生效区间批量生成班次。
+-- 只作为「生成器」，不参与号源判断；生成出来的 doctor_shift 才是唯一真相源。
+CREATE TABLE IF NOT EXISTS shift_template (
+    id             BIGINT       NOT NULL,
+    tenant_id      BIGINT       NOT NULL,
+    doctor_id      BIGINT       NOT NULL,
+    doctor_name    VARCHAR(64),
+    weekday        TINYINT      NOT NULL,
+    start_time     VARCHAR(8)   NOT NULL,
+    end_time       VARCHAR(8),
+    slot_minutes   INT          NOT NULL DEFAULT 30,
+    chair_id       BIGINT,
+    status         VARCHAR(16)  NOT NULL DEFAULT 'NORMAL',
+    effective_from DATE,
+    effective_to   DATE,
+    remark         VARCHAR(255),
+    created_by     VARCHAR(64),
+    created_at     DATETIME,
+    updated_at     DATETIME,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_shift_template UNIQUE (tenant_id, doctor_id, weekday, start_time)
+);
+
+-- 预约提醒流水：(appointment_id, notice_type) 唯一，保证重复执行只推一次。
+-- 与 appointment.notified 并存：notified 是「是否有过成功推送」的服务交付凭据，
+-- 本表是「哪一类提醒、哪一天推过」的幂等流水，二者职责不同，不能互相替代。
+CREATE TABLE IF NOT EXISTS appointment_notice (
+    id             BIGINT       NOT NULL,
+    tenant_id      BIGINT       NOT NULL,
+    appointment_id BIGINT       NOT NULL,
+    notice_type    VARCHAR(16)  NOT NULL,
+    notice_date    DATE         NOT NULL,
+    channel        VARCHAR(16),
+    status         VARCHAR(16)  NOT NULL,
+    detail         VARCHAR(255),
+    created_at     DATETIME,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_appointment_notice UNIQUE (appointment_id, notice_type)
+);
+CREATE INDEX IF NOT EXISTS idx_appointment_notice_date ON appointment_notice (tenant_id, notice_date);

@@ -60,6 +60,10 @@ public final class ModuleCatalog {
                             "clinic:record:view", "clinic:record:manage",
                             "clinic:bill:view", "clinic:bill:manage",
                             "ops:schedule:view", "ops:schedule:manage",
+                            // v41：椅位与排班模板同属门诊经营（免费模块），
+                            // 牙周指标挂在门诊模块下，避免未订阅增长包的门店录不了牙周病历
+                            "ops:schedule:chair", "ops:schedule:template",
+                            "clinic:oralexam:view", "clinic:oralexam:manage", "clinic:oralexam:perio",
                             "ops:finance:view", "ops:finance:manage",
                             "ops:inventory:view", "ops:inventory:manage")),
             new ModuleDef(MINIAPP, "患者小程序", "增长",

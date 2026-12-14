@@ -11,6 +11,7 @@ import com.chiyu.domain.LabVendor;
 import com.chiyu.dto.DentureCommands.OrderCommand;
 import com.chiyu.dto.DentureCommands.OrderStatusCommand;
 import com.chiyu.dto.DentureCommands.PresetCommand;
+import com.chiyu.dto.DentureCommands.StageCommand;
 import com.chiyu.dto.DentureCommands.VendorCommand;
 import com.chiyu.repository.ClinicPatientMapper;
 import com.chiyu.repository.DentureOrderMapper;
@@ -62,6 +63,32 @@ public class DentureService {
     /** 还在流转中的状态（不含已完成与已取消），用于「进行中」「逾期」统计 */
     private static final Set<String> ACTIVE = Set.of("ORDERED", "PROCESSING", "QC", "SHIPPING", "ARRIVED");
 
+    // ---- v41 技工生产节点：只允许按顺序推进，REWORK 后必须重新回件，不允许跳级 ----
+    /** 已下单（下发加工厂） */
+    public static final String STAGE_ORDER_SENT = "ORDER_SENT";
+    /** 已回件（加工厂送回门诊） */
+    public static final String STAGE_RETURNED = "RETURNED";
+    /** 已试戴 */
+    public static final String STAGE_TRY_IN = "TRY_IN";
+    /** 返工中 */
+    public static final String STAGE_REWORK = "REWORK";
+    /** 已戴走/完成 */
+    public static final String STAGE_DONE = "DONE";
+
+    /**
+     * 节点状态机。注意 {@code REWORK → RETURNED}：返工必须重新回件再试戴，
+     * 不允许「返工直接完成」——那正是加工质量问题最容易漏记的地方。
+     */
+    private static final Map<String, Set<String>> STAGE_FLOW = new LinkedHashMap<>();
+
+    static {
+        STAGE_FLOW.put(STAGE_ORDER_SENT, Set.of(STAGE_RETURNED, STAGE_REWORK));
+        STAGE_FLOW.put(STAGE_RETURNED, Set.of(STAGE_TRY_IN, STAGE_REWORK));
+        STAGE_FLOW.put(STAGE_TRY_IN, Set.of(STAGE_DONE, STAGE_REWORK));
+        STAGE_FLOW.put(STAGE_REWORK, Set.of(STAGE_RETURNED));
+        STAGE_FLOW.put(STAGE_DONE, Set.of());
+    }
+
     private static final Set<String> PRESET_TYPES = Set.of("PRODUCT", "SHADE", "STAGE", "LAB");
 
     private static final Set<String> ORDER_STATUSES = FLOW.keySet();
@@ -110,13 +137,21 @@ public class DentureService {
         this.patientMapper = patientMapper;
     }
 
-    /** 列表行：单据 + 患者 + 是否逾期，前端不用自己算日期 */
+    /**
+     * 列表行：单据 + 患者 + 是否逾期 + v41 的 SLA/节点/成本/毛利。
+     * <p>
+     * {@code margin = amount − costMaterial − costLabor}；三个金额都是整单口径。
+     * 毛利在这里算而不是让前端算：金额必须只有一个真相源，前端改价无效。
+     */
     public record OrderView(Long id, String orderNo, Long clinicPatientId, String patientName,
                             String chartNo, String productType, String toothCodes, String shade,
                             Integer quantity, BigDecimal unitPrice, BigDecimal amount,
                             String vendorName, LocalDate orderDate, LocalDate expectedDate,
                             LocalDate receivedDate, LocalDate tryInDate, LocalDate completedDate,
-                            String status, boolean overdue, String note, String createdBy) {
+                            String status, boolean overdue, String note, String createdBy,
+                            LocalDate slaDue, String stage, BigDecimal costMaterial,
+                            BigDecimal costLabor, BigDecimal margin, boolean slaOverdue,
+                            Long tenantId) {
     }
 
     public record DentureStats(long processing, long arrived, long overdue, long monthCompleted,
@@ -204,6 +239,11 @@ public class DentureService {
         if (expected != null && expected.isBefore(orderDate)) {
             throw new BizException(400, "预计交付不能早于下单日期");
         }
+        // SLA 交期默认沿用预计交付：运营少填一个字段，也不能因此统计不到超期单
+        LocalDate slaDue = cmd.slaDue() == null ? expected : cmd.slaDue();
+        if (slaDue != null && slaDue.isBefore(orderDate)) {
+            throw new BizException(400, "SLA 交期不能早于下单日期");
+        }
 
         DentureOrder o = new DentureOrder();
         o.setTenantId(TenantContext.require());
@@ -221,6 +261,10 @@ public class DentureService {
         o.setOrderDate(orderDate);
         o.setExpectedDate(expected);
         o.setStatus("ORDERED");
+        o.setSlaDue(slaDue);
+        o.setStage(STAGE_ORDER_SENT);
+        o.setCostMaterial(money(cmd.costMaterial(), "材料成本"));
+        o.setCostLabor(money(cmd.costLabor(), "人工成本"));
         o.setDeleted(0);
         o.setNote(text(cmd.note(), "备注", 500));
         o.setCreatedBy(currentOperator());
@@ -292,9 +336,111 @@ public class DentureService {
         return detail(o.getId());
     }
 
+    /**
+     * 推进技工生产节点（v41）。
+     * <p>
+     * 与 {@link #changeStatus} 的关系：status 是物流/交付状态（历史语义不改），
+     * stage 是加工厂内的生产节点。两者必须同时反映现实，否则报表会自相矛盾，
+     * 因此这里推进节点时同步把 status 推到对应的交付状态：
+     * 回件 → ARRIVED、试戴 → TRIED、完成 → COMPLETED。
+     * <p>
+     * 「不可跳级」由 {@link #STAGE_FLOW} 保证：下单不能直接试戴，返工必须重新回件。
+     */
     @Transactional
-    public void delete(Long id) {
+    public OrderView changeStage(Long id, StageCommand cmd) {
         DentureOrder o = mustExist(id);
+        if (cmd == null || trimToNull(cmd.stage()) == null) {
+            throw new BizException(400, "请选择要推进到的生产节点");
+        }
+        if ("CANCELLED".equals(o.getStatus())) {
+            throw new BizException(400, "已取消的加工单不能推进生产节点");
+        }
+        String current = o.getStage() == null ? STAGE_ORDER_SENT : o.getStage();
+        String target = normalizeStage(cmd.stage());
+        Set<String> allowed = STAGE_FLOW.getOrDefault(current, Set.of());
+        if (target.equals(current)) {
+            throw new BizException(400, "加工单已处于「" + stageLabel(current) + "」节点");
+        }
+        if (!allowed.contains(target)) {
+            throw new BizException(400, "生产节点必须按「下单 → 回件 → 试戴 → 完成」顺序推进，当前「"
+                    + stageLabel(current) + "」不能直接改为「" + stageLabel(target) + "」");
+        }
+        LocalDate today = LocalDate.now();
+        switch (target) {
+            case STAGE_RETURNED -> {
+                if (o.getReceivedDate() == null) {
+                    o.setReceivedDate(today);
+                }
+                // 回件即到货：物流状态还没走到 ARRIVED 的直接补齐，避免两个维度互相矛盾
+                if (Set.of("ORDERED", "PROCESSING", "QC", "SHIPPING").contains(o.getStatus())) {
+                    o.setStatus("ARRIVED");
+                }
+            }
+            case STAGE_TRY_IN -> {
+                if (o.getReceivedDate() == null) {
+                    o.setReceivedDate(today);
+                }
+                if (o.getTryInDate() == null) {
+                    o.setTryInDate(today);
+                }
+                if (Set.of("ORDERED", "PROCESSING", "QC", "SHIPPING", "ARRIVED").contains(o.getStatus())) {
+                    o.setStatus("TRIED");
+                }
+            }
+            case STAGE_DONE -> {
+                if (o.getCompletedDate() == null) {
+                    o.setCompletedDate(today);
+                }
+                if (o.getReceivedDate() == null) {
+                    o.setReceivedDate(today);
+                }
+                o.setStatus("COMPLETED");
+            }
+            default -> {
+                // REWORK：仅记录节点，不改交付状态，等下次回件再推进
+            }
+        }
+        o.setStage(target);
+        if (cmd.slaDue() != null) {
+            if (o.getOrderDate() != null && cmd.slaDue().isBefore(o.getOrderDate())) {
+                throw new BizException(400, "SLA 交期不能早于下单日期");
+            }
+            o.setSlaDue(cmd.slaDue());
+        }
+        if (cmd.costMaterial() != null) {
+            o.setCostMaterial(money(cmd.costMaterial(), "材料成本"));
+        }
+        if (cmd.costLabor() != null) {
+            o.setCostLabor(money(cmd.costLabor(), "人工成本"));
+        }
+        if (trimToNull(cmd.note()) != null) {
+            o.setNote(text(cmd.note(), "备注", 500));
+        }
+        o.setUpdatedAt(LocalDateTime.now());
+        orderMapper.updateById(o);
+        return detail(o.getId());
+    }
+
+    /**
+     * SLA 超期清单：已过 SLA 交期且尚未走完生产节点的单。
+     * <p>
+     * 无租户上下文时（定时任务）返回全部门店，由调用方按门店分组推送预警；
+     * 有上下文时（接口）只返回当前门店，两侧共用同一份判定口径。
+     */
+    public List<OrderView> slaAlerts(LocalDate today) {
+        LocalDate day = today == null ? LocalDate.now() : today;
+        return toViews(orderMapper.selectList(new LambdaQueryWrapper<DentureOrder>()
+                        .eq(DentureOrder::getDeleted, 0)
+                        .ne(DentureOrder::getStatus, "CANCELLED")
+                        .isNotNull(DentureOrder::getSlaDue)
+                        .lt(DentureOrder::getSlaDue, day)
+                        .orderByAsc(DentureOrder::getSlaDue))).stream()
+                .filter(v -> !STAGE_DONE.equals(v.stage()))
+                .toList();
+    }
+
+    @Transactional
+    public void delete(Long id) {        DentureOrder o = mustExist(id);
         o.setDeleted(1);
         o.setUpdatedAt(LocalDateTime.now());
         orderMapper.updateById(o);
@@ -458,12 +604,21 @@ public class DentureService {
             ClinicPatient p = patients.get(o.getClinicPatientId());
             boolean overdue = ACTIVE.contains(o.getStatus()) && o.getExpectedDate() != null
                     && o.getExpectedDate().isBefore(today);
+            BigDecimal material = o.getCostMaterial() == null ? BigDecimal.ZERO : o.getCostMaterial();
+            BigDecimal labor = o.getCostLabor() == null ? BigDecimal.ZERO : o.getCostLabor();
+            BigDecimal amount = o.getAmount() == null ? BigDecimal.ZERO : o.getAmount();
+            BigDecimal margin = amount.subtract(material).subtract(labor).setScale(2, RoundingMode.HALF_UP);
+            // SLA 超期只看「交期已过且还没走完生产节点」，已完成/已取消的单不再预警
+            boolean slaOverdue = o.getSlaDue() != null && o.getSlaDue().isBefore(today)
+                    && !STAGE_DONE.equals(o.getStage()) && !"CANCELLED".equals(o.getStatus())
+                    && !"COMPLETED".equals(o.getStatus());
             out.add(new OrderView(o.getId(), o.getOrderNo(), o.getClinicPatientId(),
                     p == null ? null : p.getName(), p == null ? null : p.getChartNo(),
                     o.getProductType(), o.getToothCodes(), o.getShade(), o.getQuantity(),
                     o.getUnitPrice(), o.getAmount(), o.getVendorName(), o.getOrderDate(),
                     o.getExpectedDate(), o.getReceivedDate(), o.getTryInDate(), o.getCompletedDate(),
-                    o.getStatus(), overdue, o.getNote(), o.getCreatedBy()));
+                    o.getStatus(), overdue, o.getNote(), o.getCreatedBy(),
+                    o.getSlaDue(), o.getStage(), material, labor, margin, slaOverdue, o.getTenantId()));
         }
         return out;
     }
@@ -502,6 +657,26 @@ public class DentureService {
             throw new BizException(400, "加工单状态不合法");
         }
         return v;
+    }
+
+    private static String normalizeStage(String raw) {
+        String s = trimToNull(raw);
+        String v = s == null ? null : s.toUpperCase(Locale.ROOT);
+        if (v == null || !STAGE_FLOW.containsKey(v)) {
+            throw new BizException(400, "生产节点只能是 ORDER_SENT / RETURNED / TRY_IN / REWORK / DONE");
+        }
+        return v;
+    }
+
+    private static String stageLabel(String stage) {
+        return switch (stage == null ? "" : stage) {
+            case STAGE_ORDER_SENT -> "已下单";
+            case STAGE_RETURNED -> "已回件";
+            case STAGE_TRY_IN -> "已试戴";
+            case STAGE_REWORK -> "返工中";
+            case STAGE_DONE -> "已完成";
+            default -> "—";
+        };
     }
 
     private static String normalizePresetType(String raw) {

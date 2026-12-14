@@ -169,7 +169,18 @@ public final class ClinicCommands {
             String symptom,
             String severity,
             String suggestTime,
-            String note) {
+            String note,
+            Integer pocketDepth,
+            Integer mobility,
+            Integer bleeding,
+            Integer attachmentLoss,
+            Integer furcation) {
+
+        /** 兼容 v40 及以前：不带牙周指标 */
+        public OralExamFindingCommand(String toothCode, String symptom, String severity,
+                                      String suggestTime, String note) {
+            this(toothCode, symptom, severity, suggestTime, note, null, null, null, null, null);
+        }
     }
 
     /** 新建知情同意书模板；内置模板不通过此命令创建。 */

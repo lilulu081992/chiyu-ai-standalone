@@ -137,6 +137,19 @@ public final class Perm {
     /** 新建模板、签署与作废 */
     public static final String CLINIC_CONSENT_MANAGE = "clinic:consent:manage";
 
+    // ---- v41 椅位、排班模板与牙周指标 ----
+    /**
+     * 椅位（牙椅）字典维护、椅位视图。
+     * <p>
+     * 与 {@link #OPS_SCHEDULE_MANAGE} 分开，是为了让「只能看排班、不能改椅位字典」的
+     * 角色（如部分连锁的店助）能正常查看椅位视图而不获得字典维护权。
+     */
+    public static final String OPS_SCHEDULE_CHAIR = "ops:schedule:chair";
+    /** 周期性排班模板的保存与批量生成 */
+    public static final String OPS_SCHEDULE_TEMPLATE = "ops:schedule:template";
+    /** 牙周专科指标（袋深/松动度/出血/附着丧失/根分叉）录入 */
+    public static final String CLINIC_ORAL_EXAM_PERIO = "clinic:oralexam:perio";
+
     // ---- v38 语音助手 ----
     /** 语音助手菜单、热词查看与联想 */
     public static final String VOICE_VIEW = "clinic:voice:view";

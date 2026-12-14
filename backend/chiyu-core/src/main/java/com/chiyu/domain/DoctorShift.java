@@ -28,6 +28,15 @@ public class DoctorShift {
     /** NORMAL / OFF */
     private String status;
     private String reason;
+    /**
+     * 椅位（v41）。可为空：空表示「未指定」，椅位视图会归入「未指定」列。
+     * <p>
+     * 刻意不参与 {@code uk_shift_slot}：现有唯一键已保证「同医同时段唯一」，
+     * 若把椅位纳入唯一键会放宽约束、引发同一医生双订；椅位冲突只在应用层提示。
+     */
+    private Long chairId;
+    /** 由哪个排班模板生成（v41）；手工新增的班次为空 */
+    private Long templateId;
     private String createdBy;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

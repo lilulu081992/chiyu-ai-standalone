@@ -1035,7 +1035,8 @@
     if (page === 'menus') loadMenus();
     if (page === 'audit') loadAudit(true); // 每次进页面从第一页开始读，避免停在不知第几页的旧位置
     if (page === 'feedback') loadFeedback();
-    if (page === 'workbench') loadWorkbench();
+    // 叫号屏只在工作台页轮询：离开页面必须停掉定时器，否则后台一直打接口
+    if (page === 'workbench') { loadWorkbench(); startQueueBoard(); } else { stopQueueBoard(); }
     if (page === 'patients') loadPatients();
     if (page === 'records') loadRecords();
     if (page === 'oralexams') loadOralExams();
@@ -4243,17 +4244,26 @@
         apptBody.innerHTML = appts.length ? appts.map(function (it) {
           const a = it.appointment || {};
           const arrived = it.arrivalStatus === 'ARRIVED';
-          const acts = arrived ? '<span class="subtitle">—</span>'
+          let acts = arrived ? ''
             : (it.clinicPatientId
               ? '<button onclick="wbCheckInAppointment(\'' + a.id + '\')">一键签到</button>'
               : '<button title="该预约未匹配到门诊档案，点此手选" onclick="openLinkPatientModal(\'' + a.id + '\')">关联档案</button>');
+          // 叫号只对「已确认 / 已到店」有意义：未到店的叫了也没人来，已取消的更不能叫
+          if ((a.status === 'CONFIRMED' || a.status === 'ARRIVED') && has('ops:schedule:manage')) {
+            acts += '<button onclick="callAppointment(\'' + a.id + '\')">'
+              + (a.queueNo ? '重新叫号' : '叫号') + '</button>';
+          }
+          if (!acts) acts = '<span class="subtitle">—</span>';
           return '<tr><td><b>' + esc(it.patientName) + '</b></td>'
             + '<td>' + esc(it.chartNo || '—') + '</td>'
             + '<td>' + esc(a.appointTime || '—') + '</td>'
             + '<td>' + esc(it.doctorName || '—') + '</td>'
+            + '<td>' + (a.queueNo
+              ? '<b class="queue-no">' + esc(a.queueNo) + '</b>'
+              : '<span class="subtitle">未发号</span>') + '</td>'
             + '<td>' + (arrived ? '<span class="tag tag-green">已到店</span>' : '<span class="tag tag-amber">未到店</span>') + '</td>'
             + '<td><div class="row-actions">' + acts + '</div></td></tr>';
-        }).join('') : '<tr><td colspan="6" class="empty">今天没有已确认预约</td></tr>';
+        }).join('') : '<tr><td colspan="7" class="empty">今天没有已确认预约</td></tr>';
       }
     } catch (e) { cFail(e); }
     finally {
@@ -4267,6 +4277,89 @@
     }
   }
   window.loadWorkbench = loadWorkbench;
+
+  // ==================== v41 候诊叫号屏 ====================
+  /**
+   * 叫号屏状态。
+   * <p>
+   * 单独走 {@code /clinic/workbench/queue} 而不是复用 {@code /clinic/workbench}：
+   * 候诊屏要 15 秒一刷，而工作台接口每次都会把当日 KPI、净收入这类聚合重算一遍，
+   * 挂在同一接口上等于让前台屏一直拖库。这里只要当日队列与当前叫号。
+   */
+  const QUEUE_BOARD = { timer: null, date: '' };
+
+  async function loadQueueBoard(force) {
+    const noEl = document.getElementById('queueNowNo');
+    if (!noEl) { stopQueueBoard(); return; }
+    if (!force && document.hidden) return;   // 标签页在后台时不打单，回到前台立刻补一次
+    try {
+      const q = QUEUE_BOARD.date || todayStr();
+      const d = await api('/api/v1/clinic/workbench/queue?date=' + encodeURIComponent(q)) || {};
+      const cur = d.current || null;
+      const entries = d.entries || [];
+      noEl.textContent = cur && cur.queueNo != null ? String(cur.queueNo) : '—';
+      const meta = document.getElementById('queueNowMeta');
+      if (meta) {
+        meta.textContent = cur
+          ? '请 ' + (cur.patientName || '患者') + ' 就诊'
+            + (cur.doctorName ? ' · ' + cur.doctorName : '')
+            + (cur.chairLabel && cur.chairLabel !== '—' ? ' · ' + cur.chairLabel : '')
+          : '尚未开始叫号';
+      }
+      const waiting = document.getElementById('queueWaiting');
+      if (waiting) waiting.textContent = d.waiting || 0;
+      const called = document.getElementById('queueCalled');
+      if (called) called.textContent = d.called || 0;
+      // 叫号屏下方的候诊明细：只保留已到店候诊与已发号两类，避免把当日全部预约堆上去
+      const listEl = document.getElementById('queueBoardList');
+      if (listEl) {
+        const rows = entries.filter(function (e) {
+          return e.queueNo != null || e.visitStatus === 'WAITING';
+        });
+        listEl.innerHTML = rows.length ? rows.map(function (e) {
+          return '<span class="queue-chip' + (e.queueNo != null ? ' called' : '') + '">'
+            + (e.queueNo != null ? '<b>' + esc(e.queueNo) + '</b>' : '<b>—</b>')
+            + ' ' + esc(e.patientName || '患者')
+            + (e.chairLabel && e.chairLabel !== '—'
+              ? '<i>' + esc(e.chairLabel) + '</i>' : '')
+            + '</span>';
+        }).join('') : '<span class="subtitle">今日暂无可叫号患者</span>';
+      }
+    } catch (e) {
+      // 叫号屏失败不弹全局错误：前台屏会持续轮询，弹窗会一直闪
+      noEl.textContent = '—';
+      const meta = document.getElementById('queueNowMeta');
+      if (meta) meta.textContent = '叫号屏数据加载失败，稍后自动重试';
+    }
+  }
+  window.loadQueueBoard = loadQueueBoard;
+
+  function startQueueBoard() {
+    stopQueueBoard();
+    QUEUE_BOARD.date = todayStr();
+    loadQueueBoard(true);
+    QUEUE_BOARD.timer = setInterval(function () { loadQueueBoard(false); }, 15000);
+  }
+
+  function stopQueueBoard() {
+    if (QUEUE_BOARD.timer) {
+      clearInterval(QUEUE_BOARD.timer);
+      QUEUE_BOARD.timer = null;
+    }
+  }
+
+  /** 叫号：后端按当日顺序发号，重复点击只刷新队列，不会重号 */
+  window.callAppointment = async function (id) {
+    if (!id) return;
+    try {
+      const r = await api('/api/v1/ops/schedule/appointments/' + id + '/call', { method: 'POST' });
+      const no = r && r.queueNo != null ? r.queueNo : '';
+      cOk(no ? '已叫号：' + no + ' 号' : '已叫号');
+      await loadQueueBoard(true);
+      loadWorkbench(true);
+    } catch (e) { cFail(e); }
+  };
+
 
   /**
    * 刷新完成后给 KPI 区一圈淡淡的高亮，700ms 淡出。
@@ -5868,8 +5961,48 @@
     }
   }
 
-  function weekdayText(days) {
-    const w = { 1: '周一', 2: '周二', 3: '周三', 4: '周四', 5: '周五', 6: '周六', 7: '周日' };
+  /**
+   * 椅位字典缓存（v41）。
+   * <p>
+   * 排班弹窗、预约弹窗、椅位号格三处都要用；每处各打一次接口既慢，
+   * 又容易出现「刚加的椅位在弹窗里选不到」。接口失败时退回空数组，
+   * 页面其余部分照常可用，不因为椅位拉取失败整页报错。
+   */
+  async function loadChairs(force) {
+    if (SCHED.chairs.length && !force) return SCHED.chairs;
+    try {
+      SCHED.chairs = await api('/api/v1/ops/schedule/chairs') || [];
+    } catch (e) {
+      SCHED.chairs = [];
+    }
+    return SCHED.chairs;
+  }
+
+  /** 椅位 id → 「C1 一诊室1号椅」；空的显示「未指定」，不显示空字符串 */
+  function chairLabelOf(id) {
+    if (id === null || id === undefined || id === '') return '未指定';
+    const c = SCHED.chairs.filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!c) return '未指定';
+    return c.code + (c.name ? ' ' + c.name : '');
+  }
+
+  function chairOptions(selected, withEmpty) {
+    let html = withEmpty ? '<option value="">未指定椅位</option>' : '';
+    return html + SCHED.chairs.map(function (c) {
+      return '<option value="' + c.id + '"'
+        + (String(c.id) === String(selected) ? ' selected' : '') + '>'
+        + esc(c.code + (c.name ? ' ' + c.name : '')) + (c.room ? '（' + esc(c.room) + '）' : '')
+        + '</option>';
+    }).join('');
+  }
+
+  /** 现场新加椅位后：重拉字典并刷新依赖它的下拉与号格 */
+  async function refreshChairs() {
+    await loadChairs(true);
+    loadSchedule(true);
+  }
+
+  function weekdayText(days) {    const w = { 1: '周一', 2: '周二', 3: '周三', 4: '周四', 5: '周五', 6: '周六', 7: '周日' };
     if (!days) return '—';
     return days.split(',').map(function (k) { return w[k.trim()] || k.trim(); }).join(' ');
   }
@@ -5917,7 +6050,11 @@
   }
 
   // ---------- 预约排班：日视图（月历 + 时间轴）/ 列表 / 号格排班 ----------
-  const SCHED = { view: 'day', date: '', month: '', appts: [], monthAppts: [], shifts: [], cal: [] };
+  // v41：chairs 椅位字典、grid 号格维度（doctor 医生 / chair 椅位）、chairView 椅位号格数据
+  const SCHED = {
+    view: 'day', date: '', month: '', appts: [], monthAppts: [], shifts: [], cal: [],
+    chairs: [], chairView: null, grid: 'doctor', templates: []
+  };
   const SCHED_START = 8 * 60;    // 时间轴 08:00 起
   const SCHED_END = 20 * 60;     // 到 20:00
   const SCHED_STEP = 30;         // 30 分钟一格，纵向 1px = 1 分钟
@@ -6079,10 +6216,14 @@
     if (shiftBody) {
       shiftBody.innerHTML = SCHED.shifts.length ? SCHED.shifts.map(function (s) {
         return '<tr><td>' + esc(s.shiftDate) + '</td><td>' + esc(s.doctorName || '—')
-          + '</td><td>' + esc(s.startTime) + '–' + esc(s.endTime) + '</td>'
+          + '</td><td>' + esc(s.startTime) + '–' + esc(s.endTime || '') + '</td>'
           + '<td>' + esc(s.slotMinutes) + ' 分钟</td>'
+          + '<td>' + esc(chairLabelOf(s.chairId)) + '</td>'
+          + '<td>' + (s.templateId
+            ? '<span class="tag tag-blue">模板生成</span>'
+            : '<span class="subtitle">手工</span>') + '</td>'
           + '<td>' + opsTag(s.status || 'NORMAL') + '</td></tr>';
-      }).join('') : '<tr><td colspan="5" class="empty"><b>该日期暂无排班</b>点右上「新增排班」把医生时段放出来</td></tr>';
+      }).join('') : '<tr><td colspan="7" class="empty"><b>该日期暂无排班</b>点右上「新增排班」把医生时段放出来</td></tr>';
     }
     if (!calBody) return;
     calBody.innerHTML = SCHED.cal.length ? SCHED.cal.map(function (row) {
@@ -6093,15 +6234,79 @@
         }
         return can('ops:schedule:manage')
           ? '<button onclick="openAppointmentModal(\'' + row.doctorId + '\',\'' + esc(s.time)
-            + '\',\'' + esc(SCHED.date) + '\')">' + esc(s.time) + '</button>'
+            + '\',\'' + esc(SCHED.date) + '\',\'' + (s.chairId == null ? '' : s.chairId) + '\')">' + esc(s.time) + '</button>'
           : '<span class="tag tag-green">' + esc(s.time) + '</span>';
       }).join(' ');
       return '<tr><td><b>' + esc(row.doctorCode ? row.doctorCode + ' ' : '')
         + esc(row.doctorName || '') + '</b>'
-        + (row.title ? ' <span class="subtitle">' + esc(row.title) + '</span>' : '') + '</td>'
+        + (row.title ? ' <span class="subtitle">' + esc(row.title) + '</span>' : '')
+        + (row.chairId ? '<br><span class="subtitle">椅位 ' + esc(chairLabelOf(row.chairId)) + '</span>' : '')
+        + '</td>'
         + '<td>' + (row.off ? '<span class="tag tag-red">停诊</span>' : (cells || '<span class="subtitle">无可约时段</span>'))
         + '</td></tr>';
     }).join('') : '<tr><td colspan="2" class="empty">当日没有排班，点「新增排班」开始</td></tr>';
+  }
+
+  /**
+   * 椅位号格（v41）：列 = 椅位、行 = 时段。
+   * <p>
+   * 单元格三种状态要区分清楚，否则前台会以为「没班次 = 可约」：
+   * BOOKED 已约（点开详情）、FREE 有班次可约（点开建单）、NONE 无班次（只显示横线）。
+   */
+  function renderSchedChairGrid() {
+    const head = document.getElementById('schedChairHead');
+    const body = document.getElementById('schedChairBody');
+    const hint = document.getElementById('schedChairUnassigned');
+    if (!head || !body) return;
+    const view = SCHED.chairView;
+    if (!view) { head.innerHTML = ''; body.innerHTML = ''; return; }
+    const chairs = view.chairs || [];
+    const rows = view.rows || [];
+    if (!chairs.length) {
+      head.innerHTML = '<tr><th>椅位</th></tr>';
+      body.innerHTML = '<tr><td class="empty"><b>还没有启用中的椅位</b>'
+        + (can('ops:schedule:chair')
+          ? '点右上「椅位管理」添加第一把牙椅，椅位号格才有列' : '请让管理员在「椅位管理」里添加牙椅')
+        + '</td></tr>';
+      if (hint) hint.textContent = '';
+      return;
+    }
+    head.innerHTML = '<tr><th class="chair-time-col">时段</th>' + chairs.map(function (c) {
+      return '<th>' + esc(c.code) + (c.name ? '<br><span class="subtitle">' + esc(c.name) + '</span>' : '')
+        + (c.room ? '<br><span class="subtitle">' + esc(c.room) + '</span>' : '') + '</th>';
+    }).join('') + '</tr>';
+
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="' + (chairs.length + 1) + '" class="empty">'
+        + '<b>当日没有可排班的时段</b>先按椅位新增排班，椅位号格才会出现行</td></tr>';
+    } else {
+      body.innerHTML = rows.map(function (r) {
+        const tds = (r.cells || []).map(function (cell) {
+          if (cell.status === 'BOOKED') {
+            return '<td class="chair-cell booked" title="' + esc(cell.patientName || '') + '">'
+              + '<b>' + esc(cell.patientName || '患者') + '</b>'
+              + '<span class="sub">' + esc(cell.doctorName || '') + '</span>'
+              + (cell.queueNo ? '<span class="sub">号票 ' + esc(cell.queueNo) + '</span>' : '')
+              + '<button class="mini" onclick="showApptDetail(\'' + cell.appointmentId + '\')">详情</button></td>';
+          }
+          if (cell.status === 'FREE') {
+            return can('ops:schedule:manage')
+              ? '<td class="chair-cell free"><button class="mini primary" onclick="openAppointmentModal(\'\',\''
+                + esc(r.time) + '\',\'' + esc(SCHED.date) + '\',\'' + cell.chairId + '\')">'
+                + esc(r.time) + ' 可约</button></td>'
+              : '<td class="chair-cell free"><span class="tag tag-green">可约</span></td>';
+          }
+          return '<td class="chair-cell none"><span class="subtitle">—</span></td>';
+        }).join('');
+        return '<tr><td class="chair-time-col"><b>' + esc(r.time) + '</b></td>' + tds + '</tr>';
+      }).join('');
+    }
+    if (hint) {
+      hint.innerHTML = view.unassigned
+        ? '另有 <b>' + esc(view.unassigned) + '</b> 条预约未指定椅位，未在上表展示；'
+          + '可在预约详情里补椅位，之后才会出现在对应列。'
+        : '';
+    }
   }
 
   async function loadSchedule(force) {
@@ -6118,26 +6323,33 @@
     if (tl) tl.innerHTML = '<div class="sched-empty">加载中…</div>';
     try {
       await loadDoctorOptions();
+      await loadChairs();
       const doctor = document.getElementById('schedDoctor').value;
       const q = new URLSearchParams({ date: SCHED.date });
       if (doctor) q.set('doctorId', doctor);
       const monthFrom = SCHED.month + '-01';
       const monthTo = SCHED.month + '-' + schedPad(schedDaysInMonth(SCHED.month));
+      // 椅位号格只在切到该维度时才拉：多一次透视查询没必要，默认视图保持 v40 的三个请求
+      const needChairView = SCHED.grid === 'chair';
+      const chairQ = new URLSearchParams({ view: 'chair', date: SCHED.date });
       const res = await Promise.all([
         api('/api/v1/ops/schedule?' + q.toString()),
         api('/api/v1/ops/schedule/appointments?from=' + SCHED.date + '&to=' + SCHED.date),
         api('/api/v1/ops/schedule/shifts?' + q.toString()),
-        api('/api/v1/ops/schedule/appointments?from=' + monthFrom + '&to=' + monthTo)
+        api('/api/v1/ops/schedule/appointments?from=' + monthFrom + '&to=' + monthTo),
+        needChairView ? api('/api/v1/ops/schedule?' + chairQ.toString()) : Promise.resolve(null)
       ]);
       SCHED.cal = res[0] || [];
       SCHED.appts = res[1] || [];
       SCHED.shifts = res[2] || [];
       SCHED.monthAppts = res[3] || [];
+      SCHED.chairView = res[4];
       renderSchedStats();
       renderSchedCalendar();
       renderSchedTimeline();
       renderSchedList();
       renderSchedShift();
+      if (needChairView) renderSchedChairGrid();
     } catch (e) {
       cFail(e);
       if (tl) tl.innerHTML = '<div class="sched-empty"><b>加载失败</b>请点右上「刷新」重试</div>';
@@ -6188,8 +6400,11 @@
 
   // 点时间轴卡片：详情 + 一步到位的常用操作
   window.showApptDetail = function (id) {
-    const a = SCHED.appts.filter(function (x) { return String(x.id) === String(id); })[0];
-    if (!a) return;
+    // 先查当日列表；椅位号格拉的是独立视图，极端情况下当日数组可能尚未加载完，
+    // 再退回月历数组，避免出现"点了详情没反应"
+    const a = SCHED.appts.filter(function (x) { return String(x.id) === String(id); })[0]
+      || SCHED.monthAppts.filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!a) { cFail({ message: '预约数据已变化，请刷新后重试' }); return; }
     let acts = '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>';
     if (can('ops:schedule:manage')) {
       if (a.status === 'CONFIRMED') {
@@ -6199,6 +6414,14 @@
       } else if (a.status === 'ARRIVED') {
         acts += '<button class="btn btn-primary" onclick="closeModal();advanceAppointment(\'' + a.id + '\',\'COMPLETED\')">标记完成</button>';
       }
+      // 已确认 / 已到店才能叫号，与后端 QueueService.call 的准入一致
+      if (a.status === 'CONFIRMED' || a.status === 'ARRIVED') {
+        acts += '<button class="btn btn-ghost" onclick="callAppointment(\'' + a.id + '\')">'
+          + (a.queueNo ? '重新叫号' : '叫号') + '</button>';
+      }
+      if (a.status !== 'CANCELLED' && a.status !== 'COMPLETED' && a.status !== 'NO_SHOW') {
+        acts += '<button class="btn btn-ghost" onclick="openApptProfile(\'' + a.id + '\')">改就诊属性</button>';
+      }
     }
     openModal('预约详情',
       '<div class="field-row"><div class="field"><label>患者</label><div><b>' + esc(a.patientName || '—') + '</b></div></div>'
@@ -6207,9 +6430,67 @@
       + '<div class="field"><label>时间</label><div>' + esc(a.appointTime || '—') + '</div></div></div>'
       + '<div class="field-row"><div class="field"><label>医生</label><div>' + esc(a.doctorName || '—') + '</div></div>'
       + '<div class="field"><label>项目</label><div>' + esc(a.serviceName || '—') + '</div></div></div>'
+      + '<div class="field-row"><div class="field"><label>就诊类型</label><div>'
+      + esc(labelOf(a.visitType)) + '</div></div>'
+      + '<div class="field"><label>预计时长</label><div>'
+      + (a.estMinutes ? esc(a.estMinutes) + ' 分钟' : '<span class="subtitle">按号长</span>') + '</div></div></div>'
+      + '<div class="field-row"><div class="field"><label>椅位</label><div>' + esc(chairLabelOf(a.chairId)) + '</div></div>'
+      + '<div class="field"><label>号票</label><div>'
+      + (a.queueNo ? '<b class="queue-no">' + esc(a.queueNo) + '</b>' : '<span class="subtitle">未发号</span>')
+      + '</div></div></div>'
       + '<div class="field-row"><div class="field"><label>状态</label><div>' + opsTag(a.status) + '</div></div>'
       + '<div class="field"><label>来源</label><div>' + esc(labelOf(a.source)) + '</div></div></div>',
       acts);
+  };
+
+  /**
+   * 改就诊属性（v41）：初诊/复诊、预计时长、椅位。
+   * <p>
+   * 与改约分开：改的是「这次就诊怎么安排」，不动日期时间，所以不产生新单，
+   * 只在预约轨迹里留一条 PROFILE，成本比改约低得多，前台可以随手补。
+   */
+  window.openApptProfile = async function (id) {
+    const a = SCHED.appts.filter(function (x) { return String(x.id) === String(id); })[0]
+      || SCHED.monthAppts.filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!a) { cFail({ message: '预约数据已变化，请刷新后重试' }); return; }
+    await loadChairs();
+    openModal('改就诊属性',
+      '<div id="mErr" class="login-error"></div>'
+      + '<div class="field-hint" style="margin-bottom:10px">'
+      + esc(a.appointDate || '') + ' ' + esc(a.appointTime || '') + ' · ' + esc(a.patientName || '')
+      + '<br>只调整本次就诊的类型、时长与椅位，不改日期时间，因此不会生成新单。</div>'
+      + '<div class="field-row"><div class="field"><label>就诊类型</label><select id="pfVisitType">'
+      + '<option value="FIRST"' + (a.visitType === 'REVISIT' ? '' : ' selected') + '>初诊</option>'
+      + '<option value="REVISIT"' + (a.visitType === 'REVISIT' ? ' selected' : '') + '>复诊</option></select></div>'
+      + '<div class="field"><label>预计时长（分钟）</label>'
+      + '<input id="pfEstMinutes" type="number" min="5" max="480" step="5" value="'
+      + (a.estMinutes == null ? '' : esc(a.estMinutes)) + '" placeholder="不填按号长"></div></div>'
+      + '<div class="field"><label>椅位</label><select id="pfChair">'
+      + chairOptions(a.chairId, true) + '</select></div>',
+      '<button class="btn btn-ghost" onclick="showApptDetail(\'' + a.id + '\')">返回详情</button>'
+      + '<button class="btn btn-primary" onclick="submitApptProfile(\'' + a.id + '\')">保存</button>');
+  };
+
+  window.submitApptProfile = async function (id) {
+    const est = cval('pfEstMinutes');
+    if (est !== '' && (Number(est) < 5 || Number(est) > 480)) {
+      modalError('mErr', '预计时长需在 5–480 分钟之间');
+      return;
+    }
+    try {
+      await api('/api/v1/ops/schedule/appointments/' + id + '/profile', {
+        method: 'PUT',
+        body: {
+          visitType: cval('pfVisitType') || null,
+          estMinutes: est === '' ? null : Number(est),
+          // 0 是「显式清空」，null 是「不改」——两者语义不同，不能混用
+          chairId: cval('pfChair') === '' ? 0 : cval('pfChair')
+        }
+      });
+      closeModal(); cOk('就诊属性已更新');
+      loadSchedule(true);
+      if (SCHED.grid === 'chair') loadChairView();
+    } catch (e) { modalError('mErr', e.message); }
   };
 
   // 导出当日预约为 CSV（含 BOM，Excel 直接打开不乱码）
@@ -6232,6 +6513,294 @@
   };
 
   function can(perm) { return has(perm); }
+
+  // ---------- v41 号格维度切换：医生行 / 椅位列 ----------
+  /**
+   * 切换号格维度。
+   * <p>
+   * 椅位视图是需要透视的额外查询，只在真正切过去时才拉：
+   * 默认的医生号格保持 v40 的三个请求不变，避免排班页一进来就多打一次接口。
+   */
+  window.switchShiftGrid = function (v) {
+    SCHED.grid = v === 'chair' ? 'chair' : 'doctor';
+    const isChair = SCHED.grid === 'chair';
+    const doctorBox = document.getElementById('schedDoctorGridView');
+    if (doctorBox) doctorBox.style.display = isChair ? 'none' : '';
+    const chairBox = document.getElementById('schedChairGridView');
+    if (chairBox) chairBox.style.display = isChair ? '' : 'none';
+    const tabDoctor = document.getElementById('schedGridDoctor');
+    if (tabDoctor) tabDoctor.classList.toggle('active', !isChair);
+    const tabChair = document.getElementById('schedGridChair');
+    if (tabChair) tabChair.classList.toggle('active', isChair);
+    const hint = document.getElementById('schedGridHint');
+    if (hint) {
+      hint.textContent = isChair
+        ? '椅位号格：一列一把椅位、一行一个时段；已约格显示患者与号票'
+        : '医生号格：一行一位医生，绿色为可约时段';
+    }
+    if (isChair) loadChairView();
+  };
+
+  /** 只拉椅位号格并渲染：切维度、改完椅位、改完预约属性后复用 */
+  async function loadChairView() {
+    try {
+      if (!SCHED.chairs.length) await loadChairs(true);
+      const q = new URLSearchParams({ view: 'chair', date: SCHED.date });
+      SCHED.chairView = await api('/api/v1/ops/schedule?' + q.toString());
+      renderSchedChairGrid();
+    } catch (e) { cFail(e); }
+  }
+
+  // ---------- v41 椅位字典维护 ----------
+  window.openChairManager = async function () {
+    try { await loadChairs(true); } catch (e) { cFail(e); return; }
+    openModal('椅位管理',
+      '<div id="mErr" class="login-error"></div>'
+      + '<div class="field-hint" style="margin-bottom:10px">'
+      + '椅位是号源的物理维度：排班时指定椅位后，「椅位号格」才会出现该列。'
+      + '停用椅位不影响历史预约，但不能再被新排班选用。</div>'
+      + '<div class="field-row">'
+      + '<div class="field"><label>椅位编号</label>'
+      + '<input id="chCode" placeholder="留空自动生成，如 C1" maxlength="16"></div>'
+      + '<div class="field"><label>名称 *</label><input id="chName" placeholder="1 号牙椅"></div></div>'
+      + '<div class="field-row">'
+      + '<div class="field"><label>诊室</label><input id="chRoom" placeholder="一诊室"></div>'
+      + '<div class="field"><label>排序</label><input id="chSort" type="number" min="0" placeholder="越小越靠前"></div></div>'
+      + '<button class="btn btn-primary" type="button" onclick="submitChair()">添加椅位</button>'
+      + '<div class="card-title" style="margin-top:14px">启用中的椅位</div>'
+      + '<div class="tbl-wrap" style="max-height:40vh;overflow:auto">'
+      + '<table class="compact"><thead><tr><th>编号</th><th>名称</th><th>诊室</th>'
+      + '<th>排序</th><th>状态</th><th>操作</th></tr></thead><tbody id="chairBody"></tbody></table></div>',
+      '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>', 'mid');
+    renderChairList();
+  };
+
+  window.renderChairList = function () {
+    const body = document.getElementById('chairBody');
+    if (!body) return;
+    body.innerHTML = SCHED.chairs.length ? SCHED.chairs.map(function (c) {
+      return '<tr><td><b>' + esc(c.code) + '</b></td><td>' + esc(c.name || '—') + '</td>'
+        + '<td>' + esc(c.room || '—') + '</td><td>' + esc(c.sortNo == null ? '—' : c.sortNo) + '</td>'
+        + '<td>' + (c.status === 1
+          ? '<span class="tag tag-green">启用</span>'
+          : '<span class="tag tag-gray">已停用</span>') + '</td>'
+        + '<td><div class="row-actions">'
+        + '<button onclick="toggleChair(\'' + c.id + '\',' + (c.status === 1 ? 0 : 1) + ')">'
+        + (c.status === 1 ? '停用' : '启用') + '</button>'
+        + '</div></td></tr>';
+    }).join('') : '<tr><td colspan="6" class="empty">还没有椅位，先在上方添加第一把牙椅</td></tr>';
+  };
+
+  window.submitChair = async function (id) {
+    if (!cval('chName')) { modalError('mErr', '请填写椅位名称'); return; }
+    const body = {
+      code: cval('chCode') || null, name: cval('chName'),
+      room: cval('chRoom') || null,
+      sortNo: cval('chSort') === '' ? null : Number(cval('chSort'))
+    };
+    try {
+      if (id) {
+        await api('/api/v1/ops/schedule/chairs/' + id, { method: 'PUT', body: body });
+      } else {
+        await api('/api/v1/ops/schedule/chairs', { method: 'POST', body: body });
+      }
+      await loadChairs(true);
+      cOk(id ? '椅位已更新' : '椅位已添加');
+      ['chCode', 'chName', 'chRoom', 'chSort'].forEach(function (k) {
+        const el = document.getElementById(k);
+        if (el) el.value = '';
+      });
+      renderChairList();
+      loadSchedule(true);
+    } catch (e) { modalError('mErr', e.message); }
+  };
+
+  window.toggleChair = async function (id, status) {
+    try {
+      await api('/api/v1/ops/schedule/chairs/' + id + '/status?status=' + status, { method: 'PUT' });
+      await loadChairs(true);
+      cOk(status === 1 ? '椅位已启用' : '椅位已停用');
+      renderChairList();
+      loadSchedule(true);
+    } catch (e) { modalError('mErr', e.message); }
+  };
+
+  // ---------- v41 周期性排班模板 ----------
+  const WEEKDAYS = [[1, '周一'], [2, '周二'], [3, '周三'], [4, '周四'], [5, '周五'], [6, '周六'], [7, '周日']];
+
+  window.openTemplateList = async function () {
+    try { await loadChairs(); } catch (e) { /* 椅位拉不到不影响模板读写 */ }
+    try {
+      SCHED.templates = await api('/api/v1/ops/schedule/templates') || [];
+    } catch (e) { cFail(e); return; }
+    openModal('排班模板',
+      '<div id="mErr" class="login-error"></div>'
+      + '<div class="field-hint" style="margin-bottom:10px">'
+      + '模板只描述「每周固定的出诊安排」，本身不是号源。生成班次时：'
+      + '目标日已存在同一医生同一开始时间的班次一律跳过——所以停诊日不会被模板覆盖。</div>'
+      + (can('ops:schedule:template')
+        ? '<button class="btn btn-primary" type="button" onclick="openTemplateForm()">新增模板</button>' : '')
+      + '<div class="tbl-wrap" style="max-height:52vh;overflow:auto;margin-top:12px">'
+      + '<table class="compact"><thead><tr><th>医生</th><th>星期</th><th>时段</th><th>号长</th>'
+      + '<th>椅位</th><th>状态</th><th>生效区间</th><th>操作</th></tr></thead>'
+      + '<tbody id="tplBody"></tbody></table></div>',
+      '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>', 'mid');
+    renderTemplateList();
+  };
+
+  window.renderTemplateList = function () {
+    const body = document.getElementById('tplBody');
+    if (!body) return;
+    body.innerHTML = SCHED.templates.length ? SCHED.templates.map(function (t) {
+      const acts = can('ops:schedule:template')
+        ? '<button onclick="openTemplateForm(\'' + t.id + '\')">编辑</button>'
+          + '<button onclick="openTemplateApply(\'' + t.id + '\')">生成班次</button>'
+          + '<button class="danger" onclick="deleteShiftTemplate(\'' + t.id + '\')">删除</button>'
+        : '—';
+      return '<tr><td><b>' + esc(t.doctorName || '—') + '</b></td>'
+        + '<td>' + esc(weekdayText(String(t.weekday))) + '</td>'
+        + '<td>' + esc(t.startTime) + '–' + esc(t.endTime || '') + '</td>'
+        + '<td>' + esc(t.slotMinutes) + ' 分钟</td>'
+        + '<td>' + esc(chairLabelOf(t.chairId)) + '</td>'
+        + '<td>' + (t.status === 'OFF'
+          ? '<span class="tag tag-red">停诊</span>'
+          : '<span class="tag tag-green">正常出诊</span>') + '</td>'
+        + '<td>' + esc(t.effectiveFrom || '即日') + ' ~ ' + esc(t.effectiveTo || '长期') + '</td>'
+        + '<td><div class="row-actions">' + acts + '</div></td></tr>';
+    }).join('') : '<tr><td colspan="8" class="empty">还没有排班模板。</td></tr>';
+  };
+
+  window.openTemplateForm = async function (id) {
+    let list;
+    try { list = await loadDoctors(true); } catch (e) { cFail(e); return; }
+    const active = list.filter(function (d) { return d.status === 1; });
+    if (!active.length) { cFail({ message: '当前门店还没有在职医生，请先点「医生管理」添加' }); return; }
+    await loadChairs();
+    const t = id ? SCHED.templates.filter(function (x) { return String(x.id) === String(id); })[0] : null;
+    function val(k) { return t && t[k] != null ? String(t[k]) : ''; }
+    const dayOptions = WEEKDAYS.map(function (w) {
+      const sel = t && t.weekday === w[0] ? ' selected' : (!t && w[0] === 1 ? ' selected' : '');
+      return '<option value="' + w[0] + '"' + sel + '>' + w[1] + '</option>';
+    }).join('');
+    const stepOptions = [15, 20, 30, 60].map(function (m) {
+      const sel = t && Number(t.slotMinutes) === m ? ' selected' : (!t && m === 30 ? ' selected' : '');
+      return '<option value="' + m + '"' + sel + '>' + m + ' 分钟</option>';
+    }).join('');
+    openModal(id ? '编辑排班模板' : '新增排班模板',
+      '<div id="mErr" class="login-error"></div>'
+      + '<div class="field-row"><div class="field"><label>医生 *</label><select id="tplDoctor">'
+      + doctorOptions(active, val('doctorId'), false) + '</select></div>'
+      + '<div class="field"><label>星期 *</label><select id="tplWeekday">' + dayOptions + '</select></div></div>'
+      + '<div class="field-row"><div class="field"><label>开始时间</label>'
+      + '<input id="tplStart" value="' + esc(val('startTime') || '09:00') + '"></div>'
+      + '<div class="field"><label>结束时间</label>'
+      + '<input id="tplEnd" value="' + esc(val('endTime') || '12:00') + '"></div></div>'
+      + '<div class="field-row"><div class="field"><label>号源粒度</label>'
+      + '<select id="tplStep">' + stepOptions + '</select></div>'
+      + '<div class="field"><label>椅位</label><select id="tplChair">'
+      + chairOptions(val('chairId'), true) + '</select></div></div>'
+      + '<div class="field-row"><div class="field"><label>生效开始</label>'
+      + '<input id="tplFrom" type="date" value="' + esc(val('effectiveFrom')) + '"></div>'
+      + '<div class="field"><label>生效结束</label>'
+      + '<input id="tplTo" type="date" value="' + esc(val('effectiveTo')) + '"></div></div>'
+      + '<div class="field-row"><div class="field"><label>状态</label><select id="tplStatus">'
+      + '<option value="NORMAL"' + (val('status') === 'OFF' ? '' : ' selected') + '>正常出诊</option>'
+      + '<option value="OFF"' + (val('status') === 'OFF' ? ' selected' : '') + '>停诊</option></select></div>'
+      + '<div class="field"><label>备注</label><input id="tplRemark" value="' + esc(val('remark')) + '"></div></div>',
+      '<button class="btn btn-ghost" onclick="openTemplateList()">返回列表</button>'
+      + '<button class="btn btn-primary" onclick="submitShiftTemplate(\'' + (id || '') + '\')">保存模板</button>', 'mid');
+  };
+
+  window.submitShiftTemplate = async function (id) {
+    const body = {
+      id: id || null,
+      doctorId: cval('tplDoctor'),
+      weekday: Number(cval('tplWeekday')),
+      startTime: cval('tplStart'), endTime: cval('tplEnd') || null,
+      slotMinutes: Number(cval('tplStep')),
+      chairId: cval('tplChair') || null,
+      status: cval('tplStatus'),
+      effectiveFrom: cval('tplFrom') || null,
+      effectiveTo: cval('tplTo') || null,
+      remark: cval('tplRemark') || null
+    };
+    try {
+      await api('/api/v1/ops/schedule/templates', { method: 'POST', body: body });
+      cOk(id ? '模板已更新' : '模板已保存');
+      await openTemplateList();
+    } catch (e) { modalError('mErr', e.message); }
+  };
+
+  window.deleteShiftTemplate = async function (id) {
+    if (!confirm('删除该模板？已生成的班次不受影响，需要单独在排班列表里删。')) return;
+    try {
+      await api('/api/v1/ops/schedule/templates/' + id, { method: 'DELETE' });
+      cOk('模板已删除');
+      await openTemplateList();
+    } catch (e) { modalError('mErr', e.message); }
+  };
+
+  /**
+   * 生成班次向导：必须先预演。
+   * 直接应用最容易出的事故是「区间填错把整季排出垃圾班次」，
+   * 预演给出「将生成 / 将跳过 / 停诊跳过」三个数，前台确认后才落库。
+   */
+  window.openTemplateApply = function (id) {
+    const t = SCHED.templates.filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!t) return;
+    const today = todayStr();
+    const to = new Date(today + 'T00:00:00');
+    to.setDate(to.getDate() + 27);
+    const toStr = to.toISOString().slice(0, 10);
+    openModal('生成班次 · ' + (t.doctorName || ''),
+      '<div id="mErr" class="login-error"></div>'
+      + '<div class="field-hint" style="margin-bottom:10px">'
+      + esc(weekdayText(String(t.weekday))) + ' ' + esc(t.startTime) + '–' + esc(t.endTime || '')
+      + ' · 号长 ' + esc(t.slotMinutes) + ' 分钟 · 椅位 ' + esc(chairLabelOf(t.chairId))
+      + '<br>单次最多生成 92 天；已存在同一时段班次（含停诊）一律跳过，不覆盖。</div>'
+      + '<div class="field-row"><div class="field"><label>从</label>'
+      + '<input id="apFrom" type="date" value="' + today + '"></div>'
+      + '<div class="field"><label>到</label>'
+      + '<input id="apTo" type="date" value="' + toStr + '"></div></div>'
+      + '<div id="tplApplyResult" class="field-hint" style="margin-top:8px"></div>',
+      '<button class="btn btn-ghost" onclick="openTemplateList()">返回列表</button>'
+      + '<button class="btn btn-ghost" onclick="runTemplateApply(\'' + id + '\',true)">预演</button>'
+      + '<button class="btn btn-primary" id="tplApplyBtn" onclick="runTemplateApply(\'' + id + '\',false)">确认生成</button>', 'mid');
+    const btn = document.getElementById('tplApplyBtn');
+    if (btn) btn.disabled = true;   // 没预演过不允许直接落库
+  };
+
+  window.runTemplateApply = async function (id, dryRun) {
+    if (dryRun) modalError('mErr', '');
+    const from = cval('apFrom');
+    const to = cval('apTo');
+    if (!from || !to) { modalError('mErr', '请填写起止日期'); return; }
+    const box = document.getElementById('tplApplyResult');
+    const btn = document.getElementById('tplApplyBtn');
+    if (box) box.innerHTML = dryRun ? '预演中…' : '生成中，请勿关闭…';
+    if (btn) btn.disabled = true;
+    try {
+      const r = await api('/api/v1/ops/schedule/templates/' + id + '/apply?from=' + from
+        + '&to=' + to + '&dryRun=' + (dryRun ? 'true' : 'false'), { method: 'POST' });
+      const text = (dryRun ? '预演结果：' : '已生成：')
+        + '符合星期 <b>' + esc(r.candidates) + '</b> 天，'
+        + (dryRun ? '将生成' : '生成') + ' <b>' + esc(r.created) + '</b> 条；'
+        + '跳过已存在 <b>' + esc(r.skipped) + '</b> 条，停诊跳过 <b>' + esc(r.offSkipped) + '</b> 条。';
+      if (box) box.innerHTML = text;
+      if (dryRun) {
+        if (btn) btn.disabled = r.created === 0;
+        if (r.created === 0) modalError('mErr', '该区间没有可生成的班次（已全部存在或都已停诊）');
+      } else {
+        cOk('已生成 ' + r.created + ' 条班次');
+        loadSchedule(true);
+        if (SCHED.grid === 'chair') loadChairView();
+      }
+    } catch (e) {
+      if (box) box.innerHTML = '';
+      modalError('mErr', e.message);
+      if (!dryRun && btn) btn.disabled = false;
+    }
+  };
 
   // ---------- 医生管理：门店内医生档案的唯一维护入口 ----------
   window.openDoctorManager = async function () {
@@ -6368,6 +6937,7 @@
       cFail({ message: '当前门店还没有在职医生，请先点「医生管理」添加' });
       return;
     }
+    await loadChairs();
     openModal('新增排班',
       '<div id="mErr" class="login-error"></div>'
       + '<div class="field-row"><div class="field"><label>医生 *</label><select id="shDoctor">'
@@ -6379,6 +6949,8 @@
       + '<option>15</option><option>20</option><option selected>30</option><option>60</option></select></div>'
       + '<div class="field"><label>状态</label><select id="shStatus">'
       + '<option value="NORMAL">正常出诊</option><option value="OFF">停诊</option></select></div></div>'
+      + '<div class="field"><label>椅位</label><select id="shChair">'
+      + chairOptions(null, true) + '</select></div>'
       + '<div class="field"><label>原因（停诊时填写）</label><input id="shReason"></div>',
       '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
       + '<button class="btn btn-primary" onclick="submitShift()">保存排班</button>');
@@ -6390,13 +6962,15 @@
         // 雪花 ID 可能是 19 位字符串，Number() 会静默丢精度，原样传给后端（Jackson 能把数字串转回 Long）
         doctorId: cval('shDoctor'), date: cval('shDate'), startTime: cval('shStart'),
         endTime: cval('shEnd'), slotMinutes: Number(cval('shStep')),
-        status: cval('shStatus'), reason: cval('shReason')
+        status: cval('shStatus'), reason: cval('shReason'),
+        chairId: cval('shChair') || null
       }});
       closeModal(); cOk('排班已保存'); loadSchedule(true);
+      if (SCHED.grid === 'chair') loadChairView();
     } catch (e) { modalError('mErr', e.message); }
   };
 
-  window.openAppointmentModal = async function (doctorId, time, date) {
+  window.openAppointmentModal = async function (doctorId, time, date, chairId) {
     let list;
     try { list = await loadDoctors(true); } catch (e) { cFail(e); return; }
     const active = list.filter(function (d) { return d.status === 1; });
@@ -6404,6 +6978,8 @@
       cFail({ message: '当前门店还没有在职医生，请先点「医生管理」添加' });
       return;
     }
+    // 椅位字典失败不该挡住建单：拉不到就只显示「未指定椅位」
+    await loadChairs();
     openModal('手工预约',
       '<div id="mErr" class="login-error"></div>'
       + '<div class="field-row"><div class="field"><label>医生 *</label><select id="apDoctor">'
@@ -6412,7 +6988,13 @@
       + '<div class="field-row"><div class="field"><label>日期</label><input id="apDate" type="date" value="' + (date || todayStr()) + '"></div>'
       + '<div class="field"><label>时间</label><input id="apTime" value="' + (time || '09:00') + '"></div></div>'
       + '<div class="field-row"><div class="field"><label>手机号</label><input id="apPhone" inputmode="numeric" maxlength="11"></div>'
-      + '<div class="field"><label>项目</label><input id="apService" value="口腔检查"></div></div>',
+      + '<div class="field"><label>项目</label><input id="apService" value="口腔检查"></div></div>'
+      + '<div class="field-row"><div class="field"><label>就诊类型</label><select id="apVisitType">'
+      + '<option value="FIRST">初诊</option><option value="REVISIT">复诊</option></select></div>'
+      + '<div class="field"><label>预计时长（分钟）</label>'
+      + '<input id="apEstMinutes" type="number" min="5" max="480" step="5" placeholder="不填按号长"></div></div>'
+      + '<div class="field"><label>椅位</label><select id="apChair">'
+      + chairOptions(chairId, true) + '</select></div>',
       '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
       + '<button class="btn btn-primary" onclick="submitAppointment()">确认预约</button>');
   };
@@ -6420,12 +7002,21 @@
   window.submitAppointment = async function () {
     const phoneErr = phoneError('apPhone', false);
     if (phoneErr) { modalError('mErr', phoneErr); return; }
+    const est = cval('apEstMinutes');
+    if (est !== '' && (Number(est) < 5 || Number(est) > 480)) {
+      modalError('mErr', '预计时长需在 5–480 分钟之间');
+      return;
+    }
     try {
       await api('/api/v1/ops/schedule/appointments', { method: 'POST', body: {
         doctorId: cval('apDoctor'), patientName: cval('apName'), phone: cval('apPhone'),
-        date: cval('apDate'), time: cval('apTime'), serviceName: cval('apService'), source: 'CONSOLE'
+        date: cval('apDate'), time: cval('apTime'), serviceName: cval('apService'), source: 'CONSOLE',
+        visitType: cval('apVisitType') || null,
+        estMinutes: est === '' ? null : Number(est),
+        chairId: cval('apChair') || null
       }});
       closeModal(); cOk('预约成功'); loadSchedule(true);
+      if (SCHED.grid === 'chair') loadChairView();
     } catch (e) { modalError('mErr', e.message); }
   };
 
@@ -7424,12 +8015,19 @@
             + (f.severity ? '（' + esc(f.severity) + '）' : '')
             + (f.suggestTime ? ' · ' + esc(f.suggestTime) : '');
         }).join('；');
+        // 牙周风险读时计算、不落库：每次查看都按当前指标重算，历史记录不会带着旧分
+        const risk = examRisk(findings);
+        const lv = perioLevel(risk);
+        const riskChip = lv
+          ? '<span class="tag ' + lv.cls + '" title="牙周风险指数 ' + esc(risk) + '">'
+            + esc(lv.text) + ' ' + esc(risk) + '</span> '
+          : '';
         return '<tr><td>' + esc(pname(e.clinicPatientId)) + '</td>'
           + '<td>' + esc(e.examDate || '—') + '</td>'
           + '<td>' + esc(e.doctorName || '—') + '</td>'
           + '<td>' + esc(e.healthLevel || '—') + '</td>'
           + '<td>' + esc(e.nextFollowup || '—') + '</td>'
-          + '<td>' + esc(detail || '—') + '</td>'
+          + '<td>' + riskChip + esc(detail || '—') + '</td>'
           + '<td>' + esc(e.note || '—') + '</td>'
           + '<td><button onclick="openOralExamDetail(\'' + e.id + '\')">详情</button></td></tr>';
       }).join('') : '<tr><td colspan="8" class="empty">暂无口腔检查记录</td></tr>';
@@ -7472,11 +8070,28 @@
     const div = document.createElement('div');
     div.setAttribute('data-finding', '');
     div.className = 'finding-row';
+    // 牙周五项：PD（袋深）/ 松动度 / 探诊出血 / 附着丧失 / 根分叉。
+    // 只有填了这一组才计牙周风险，缺省留空即按未检查处理，不会把空值当 0 分。
     div.innerHTML = '<input class="f-tooth" placeholder="36" value="' + esc((row && row.toothCode) || '') + '">'
       + '<input class="f-symptom" placeholder="检查所见，如：深龋近髓" value="' + esc((row && row.symptom) || '') + '">'
       + '<select class="f-severity"><option value="">程度</option><option value="较轻">较轻</option>'
       + '<option value="中等">中等</option><option value="严重">严重</option></select>'
       + '<input class="f-suggest" placeholder="建议时间" value="' + esc((row && row.suggestTime) || '') + '">'
+      + (has('clinic:oralexam:perio')
+        ? '<span class="perio-group" title="牙周指标：不填按未检查处理，填了才计入风险指数">'
+          + '<input class="f-pd" type="number" min="0" max="15" placeholder="PD"'
+          + ' value="' + (row && row.pocketDepth != null ? esc(row.pocketDepth) : '') + '">'
+          + '<input class="f-mob" type="number" min="0" max="3" placeholder="松动"'
+          + ' value="' + (row && row.mobility != null ? esc(row.mobility) : '') + '">'
+          + '<input class="f-bleed" type="number" min="0" max="1" placeholder="BOP"'
+          + ' value="' + (row && row.bleeding != null ? esc(row.bleeding) : '') + '">'
+          + '<input class="f-al" type="number" min="0" max="15" placeholder="附着"'
+          + ' value="' + (row && row.attachmentLoss != null ? esc(row.attachmentLoss) : '') + '">'
+          + '<input class="f-fur" type="number" min="0" max="3" placeholder="根分叉"'
+          + ' value="' + (row && row.furcation != null ? esc(row.furcation) : '') + '">'
+          + '</span>'
+        // 无牙周权限时整组不渲染：不然填完才发现 403，白填一遍
+        : '<span class="subtitle" title="需要「牙周检查记录」权限">牙周指标无权限</span>')
       // 加错一行要能删掉，否则只能关掉弹窗重填
       + '<button type="button" class="finding-del" title="删除这一行"'
       + ' onclick="this.parentNode.remove()">&times;</button>';
@@ -7484,6 +8099,23 @@
     if (row && row.severity) sev.value = row.severity;
     box.appendChild(div);
   };
+
+  /** 牙周风险分 → 等级文案；与后端 PerioRisk.level 同一口径（≥60 高危 / ≥30 中危 / 低危） */
+  function perioLevel(score) {
+    if (score == null) return null;
+    if (score >= 60) return { text: '牙周高危', cls: 'tag-red' };
+    if (score >= 30) return { text: '牙周中危', cls: 'tag-amber' };
+    return { text: '牙周低危', cls: 'tag-green' };
+  }
+
+  /** 从逐牙发现里取最高风险分：整次检查的风险等级按最重的那颗牙算 */
+  function examRisk(findings) {
+    let max = null;
+    (findings || []).forEach(function (f) {
+      if (f && f.perioRisk != null && (max == null || f.perioRisk > max)) max = f.perioRisk;
+    });
+    return max;
+  }
 
   window.submitOralExam = async function () {
     try {
@@ -7493,13 +8125,22 @@
       document.querySelectorAll('#oeFindings [data-finding]').forEach(function (r) {
         const tooth = String(r.querySelector('.f-tooth').value || '').trim();
         const symptom = String(r.querySelector('.f-symptom').value || '').trim();
-        if (!tooth && !symptom) return;
-        findings.push({
+        const perio = {};
+        [['pocketDepth', '.f-pd'], ['mobility', '.f-mob'], ['bleeding', '.f-bleed'],
+          ['attachmentLoss', '.f-al'], ['furcation', '.f-fur']].forEach(function (pair) {
+            const el = r.querySelector(pair[1]);
+            const v = el ? String(el.value || '').trim() : '';
+            // 空即「未检查」，不能当 0 提交：0 在牙周口径里是正常值，会摊薄风险
+            if (v !== '') perio[pair[0]] = Number(v);
+          });
+        const hasPerio = Object.keys(perio).length > 0;
+        if (!tooth && !symptom && !hasPerio) return;
+        findings.push(Object.assign({
           toothCode: tooth,
           symptom: symptom,
           severity: r.querySelector('.f-severity').value || null,
           suggestTime: String(r.querySelector('.f-suggest').value || '').trim() || null
-        });
+        }, perio));
       });
       const q = new URLSearchParams({ patientId: patientId });
       await api('/api/v1/clinic/oral-exams?' + q.toString(), {
@@ -7521,19 +8162,35 @@
     try {
       const d = await api('/api/v1/clinic/oral-exams/' + id);
       const e = d.exam || {};
-      const rows = (d.findings || []).map(function (f) {
+      const findings = d.findings || [];
+      const rows = findings.map(function (f) {
+        const lv = perioLevel(f.perioRisk);
         return '<tr><td>' + esc(f.toothCode) + '</td><td>' + esc(f.symptom) + '</td>'
           + '<td>' + esc(f.severity || '—') + '</td><td>' + esc(f.suggestTime || '—') + '</td>'
+          + '<td>' + (f.pocketDepth == null ? '—' : esc(f.pocketDepth)) + '</td>'
+          + '<td>' + (f.mobility == null ? '—' : esc(f.mobility)) + '</td>'
+          + '<td>' + (f.bleeding == null ? '—' : (f.bleeding ? '出血' : '不出血')) + '</td>'
+          + '<td>' + (f.attachmentLoss == null ? '—' : esc(f.attachmentLoss)) + '</td>'
+          + '<td>' + (f.furcation == null ? '—' : esc(f.furcation)) + '</td>'
+          + '<td>' + (lv ? '<span class="tag ' + lv.cls + '">' + esc(f.perioRisk) + '</span>'
+            : '<span class="subtitle">—</span>') + '</td>'
           + '<td>' + esc(f.note || '—') + '</td></tr>';
       }).join('');
+      const risk = examRisk(findings);
+      const lv = perioLevel(risk);
       openModal('口腔检查详情',
         '<div class="field"><label>检查日期</label><input value="' + esc(e.examDate || '') + '" disabled></div>'
         + '<div class="field"><label>健康程度</label><input value="' + esc(e.healthLevel || '') + '" disabled></div>'
+        + '<div class="field"><label>牙周风险</label><div>'
+        + (lv ? '<span class="tag ' + lv.cls + '">' + esc(lv.text) + ' ' + esc(risk) + ' 分</span>'
+          + ' <span class="subtitle">按 PD / BOP / 松动 / 附着丧失 / 根分叉 综合计算，读时计算不落库</span>'
+          : '<span class="subtitle">本次未记录牙周指标</span>') + '</div></div>'
         + '<div class="field"><label>备注</label><input value="' + esc(e.note || '') + '" disabled></div>'
         + '<div class="tbl-wrap"><table class="compact"><thead><tr><th>牙位</th><th>所见</th>'
-        + '<th>程度</th><th>建议时间</th><th>备注</th></tr></thead><tbody>'
-        + (rows || '<tr><td colspan="5" class="empty">未记录逐牙发现</td></tr>') + '</tbody></table></div>',
-        '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>');
+        + '<th>程度</th><th>建议时间</th><th>PD</th><th>松动</th><th>BOP</th>'
+        + '<th>附着丧失</th><th>根分叉</th><th>风险分</th><th>备注</th></tr></thead><tbody>'
+        + (rows || '<tr><td colspan="11" class="empty">未记录逐牙发现</td></tr>') + '</tbody></table></div>',
+        '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>', 'mid');
     } catch (e) { cFail(e); }
   };
 
@@ -8049,6 +8706,23 @@
   };
   const DT = { vendors: [], presets: [], orders: [] };
 
+  // v41 生产节点：与后端 DentureService.STAGE_FLOW 严格一致，不可跳级
+  const DT_STAGE = {
+    ORDER_SENT: '已下单', RETURNED: '已回件', TRY_IN: '已试戴', REWORK: '返工中', DONE: '已完成'
+  };
+  const DT_STAGE_TAG = {
+    ORDER_SENT: 'tag-blue', RETURNED: 'tag-amber', TRY_IN: 'tag-amber',
+    REWORK: 'tag-red', DONE: 'tag-green'
+  };
+  /** 只出合法下一节点：前端不猜顺序，错了也会被后端拒 */
+  const DT_STAGE_FLOW = {
+    ORDER_SENT: ['RETURNED', 'REWORK'],
+    RETURNED: ['TRY_IN', 'REWORK'],
+    TRY_IN: ['DONE', 'REWORK'],
+    REWORK: ['RETURNED'],
+    DONE: []
+  };
+
   function dtDatePlus(dateStr, days) {
     const d = new Date((dateStr || new Date().toISOString().slice(0, 10)) + 'T00:00:00');
     d.setDate(d.getDate() + Number(days || 0));
@@ -8099,7 +8773,15 @@
             + ' onclick="dentureStatus(\'' + o.id + '\',\'' + f[0] + '\')">' + f[1] + '</button>';
         }).join('')
           + (canManage ? '<button class="danger" onclick="deleteDentureOrder(\'' + o.id + '\')">删除</button>' : '');
-        return '<tr><td>' + esc(o.orderNo) + '</td>'
+        // 生产节点的下一步按钮：只出当前节点的合法后继，返工单只能回「回件」
+        const stage = o.stage || 'ORDER_SENT';
+        const nextStages = (canManage && o.status !== 'CANCELLED') ? (DT_STAGE_FLOW[stage] || []) : [];
+        const stageActs = nextStages.map(function (s) {
+          return '<button onclick="dentureStage(\'' + o.id + '\',\'' + s + '\')">→ ' + esc(DT_STAGE[s]) + '</button>';
+        }).join('');
+        const margin = o.margin == null ? null : Number(o.margin);
+        return '<tr' + (o.slaOverdue ? ' class="row-overdue"' : '') + '>'
+          + '<td>' + esc(o.orderNo) + '</td>'
           + '<td><b>' + esc(o.patientName || '—') + '</b><br><span style="color:var(--text-sub);font-size:11.5px">'
           + esc(o.chartNo || '') + '</span></td>'
           + '<td>' + esc(o.productType || '—')
@@ -8109,13 +8791,20 @@
           + '<td>' + esc(o.quantity) + '</td>'
           + '<td>' + esc(o.vendorName || '—') + '</td>'
           + '<td>' + esc(o.orderDate || '—') + '</td>'
-          + '<td>' + esc(o.expectedDate || '—')
-          + (o.overdue ? '<br><span class="tag tag-red">已逾期</span>' : '') + '</td>'
+          + '<td>' + esc(o.slaDue || o.expectedDate || '—')
+          + (o.slaOverdue ? '<br><span class="tag tag-red">SLA 超期</span>'
+            : (o.overdue ? '<br><span class="tag tag-red">已逾期</span>' : '')) + '</td>'
+          + '<td><span class="tag ' + (DT_STAGE_TAG[stage] || 'tag-gray') + '">'
+          + esc(DT_STAGE[stage] || stage) + '</span>'
+          + (stageActs ? '<div class="row-actions" style="margin-top:4px">' + stageActs + '</div>' : '') + '</td>'
           + '<td>' + money(o.amount) + '</td>'
+          + '<td>' + (margin == null
+            ? '<span class="subtitle">—</span>'
+            : '<b class="' + (margin < 0 ? 'text-danger' : 'text-ok') + '">' + money(margin) + '</b>') + '</td>'
           + '<td><span class="tag ' + (DT_STATUS_TAG[o.status] || 'tag-gray') + '">'
           + esc(DT_STATUS[o.status] || o.status) + '</span></td>'
           + '<td><div class="row-actions">' + (acts || '—') + '</div></td></tr>';
-      }).join('') : '<tr><td colspan="11" class="empty">还没有加工单。点右上角「新建加工单」下第一单。</td></tr>';
+      }).join('') : '<tr><td colspan="13" class="empty">还没有加工单。点右上角「新建加工单」下第一单。</td></tr>';
     } catch (e) { cFail(e); }
   }
   window.loadDenture = loadDenture;
@@ -8128,6 +8817,65 @@
       cOk('已更新为「' + (DT_STATUS[status] || status) + '」');
       loadDenture();
     } catch (e) { cFail(e); }
+  };
+
+  /**
+   * 推进生产节点（v41）。
+   * <p>
+   * 弹窗里同时给「SLA 交期 / 材料成本 / 人工成本」：这三项经常是在回件、返工时
+   * 才拿到的真实数字，集中在同一个动作里填，比另开一个编辑页少一半点击。
+   * 只提交用户真正改过的字段，未填的一律传 null，后端按「不改」处理。
+   */
+  window.dentureStage = async function (id, stage) {
+    const o = DT.orders.filter(function (x) { return String(x.id) === String(id); })[0] || {};
+    const label = DT_STAGE[stage] || stage;
+    if (stage === 'REWORK' && !window.confirm('标记为返工？返工后必须重新「回件」才能继续试戴。')) return;
+    openModal('推进节点 · ' + label,
+      '<div id="mErr" class="login-error"></div>'
+      + '<div class="field-hint" style="margin-bottom:10px">'
+      + esc(o.orderNo || '') + ' · ' + esc(o.patientName || '') + ' · ' + esc(o.productType || '')
+      + '<br>当前节点：' + esc(DT_STAGE[o.stage || 'ORDER_SENT'] || '—') + ' → <b>' + esc(label) + '</b>'
+      + '<br>节点只能按「下单 → 回件 → 试戴 → 完成」推进，不能跳级。</div>'
+      + '<div class="field"><label>SLA 交期</label>'
+      + '<input id="dsSla" type="date" value="' + esc(o.slaDue || '') + '"></div>'
+      + '<div class="field-row"><div class="field"><label>材料成本（元）</label>'
+      + '<input id="dsMaterial" type="number" min="0" step="0.01" placeholder="'
+      + (o.costMaterial == null ? '0.00' : esc(o.costMaterial)) + '"></div>'
+      + '<div class="field"><label>人工成本（元）</label>'
+      + '<input id="dsLabor" type="number" min="0" step="0.01" placeholder="'
+      + (o.costLabor == null ? '0.00' : esc(o.costLabor)) + '"></div></div>'
+      + '<div class="field"><label>备注</label><input id="dsNote" placeholder="可不填"></div>',
+      '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
+      + '<button class="btn btn-primary" onclick="submitDentureStage(\'' + id + '\',\'' + stage + '\')">'
+      + '确认推进到「' + esc(label) + '」</button>', 'mid');
+  };
+
+  window.submitDentureStage = async function (id, stage) {
+    const num = function (key) {
+      const v = cval(key);
+      return v === '' || v == null ? null : Number(v);
+    };
+    const material = num('dsMaterial');
+    const labor = num('dsLabor');
+    if ((material != null && material < 0) || (labor != null && labor < 0)) {
+      modalError('mErr', '成本不能为负数');
+      return;
+    }
+    try {
+      await api('/api/v1/clinic/denture/orders/' + id + '/stage', {
+        method: 'PUT',
+        body: {
+          stage: stage,
+          slaDue: cval('dsSla') || null,
+          costMaterial: material,
+          costLabor: labor,
+          note: cval('dsNote') || null
+        }
+      });
+      closeModal();
+      cOk('已推进到「' + (DT_STAGE[stage] || stage) + '」');
+      loadDenture();
+    } catch (e) { modalError('mErr', e.message); }
   };
 
   window.deleteDentureOrder = async function (id) {
@@ -8179,7 +8927,18 @@
         + '" onchange="dtVendorChanged()"></div>'
         + '<div class="field"><label>预计交付</label><input id="dtFormExpected" type="date"></div>'
         + '</div>'
-        + '<div class="field"><label>备注</label><input id="dtFormNote" placeholder="咬合记录、特殊要求"></div>';
+        + '<div class="field-row">'
+        + '<div class="field"><label>SLA 交期</label><input id="dtFormSla" type="date"'
+        + ' title="不填则与预计交付一致；超期会在列表里标红并进 SLA 提醒"></div>'
+        + '<div class="field"><label>材料成本（元）</label>'
+        + '<input id="dtFormCostMaterial" type="number" min="0" step="0.01" value="0"></div>'
+        + '</div>'
+        + '<div class="field-row">'
+        + '<div class="field"><label>人工成本（元）</label>'
+        + '<input id="dtFormCostLabor" type="number" min="0" step="0.01" value="0"'
+        + ' title="毛利 = 金额 − 材料成本 − 人工成本"></div>'
+        + '<div class="field"><label>备注</label><input id="dtFormNote" placeholder="咬合记录、特殊要求"></div>'
+        + '</div>';
       openModal('新建加工单', body,
         '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
         + '<button class="btn btn-primary" onclick="submitDentureOrder()">创建</button>', 'mid');
@@ -8205,6 +8964,9 @@
       if (!cval('dtFormVendor')) { modalError('dtErr', '请选择加工厂'); return; }
       const qty = Number(cval('dtFormQty')) || 1;
       if (qty < 1) { modalError('dtErr', '数量至少为 1'); return; }
+      const costMaterial = Number(cval('dtFormCostMaterial') || 0);
+      const costLabor = Number(cval('dtFormCostLabor') || 0);
+      if (costMaterial < 0 || costLabor < 0) { modalError('dtErr', '成本不能为负数'); return; }
       modalError('dtErr', '');
       await api('/api/v1/clinic/denture/orders', {
         method: 'POST',
@@ -8219,6 +8981,9 @@
           unitPrice: Number(cval('dtFormPrice')) || 0,
           orderDate: cval('dtFormOrderDate') || null,
           expectedDate: cval('dtFormExpected') || null,
+          slaDue: cval('dtFormSla') || null,
+          costMaterial: costMaterial,
+          costLabor: costLabor,
           note: cval('dtFormNote') || null
         }
       });

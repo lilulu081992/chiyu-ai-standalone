@@ -6,7 +6,7 @@
 <title>齿语 AI · 运营后台</title>
 <link rel="icon" href="assets/img/logo.png" type="image/png">
 <link rel="stylesheet" href="assets/css/main.css?v=4.9">
-<link rel="stylesheet" href="assets/css/console.css?v=7.9">
+<link rel="stylesheet" href="assets/css/console.css?v=8.0">
 <script>
   /* 刷新时先用本地令牌做一次同步预判：有令牌就先压住登录页，
      等 /auth/me 回来再决定进后台还是回登录页，避免"登录页一闪而过" */
@@ -1110,6 +1110,25 @@
           </div>
         </div>
         <div class="usage-grid" id="wbKpi" style="margin-bottom:16px"></div>
+
+        <!-- v41 候诊叫号屏：当前叫号大字展示，前台叫号后 15 秒内同步 -->
+        <div class="card queue-board" style="margin-bottom:16px">
+          <div class="card-title">候诊叫号屏 <span class="subtitle">叫号后自动同步；当前叫号每 15 秒刷新一次</span></div>
+          <div class="queue-board-body">
+            <div class="queue-now">
+              <div class="queue-now-label">当前叫号</div>
+              <div class="queue-now-no" id="queueNowNo">—</div>
+              <div class="queue-now-meta" id="queueNowMeta">尚未开始叫号</div>
+            </div>
+            <div class="queue-board-side">
+              <div class="queue-board-stat"><span>候诊中</span><b id="queueWaiting">0</b></div>
+              <div class="queue-board-stat"><span>已发号</span><b id="queueCalled">0</b></div>
+              <button class="btn btn-ghost" onclick="loadQueueBoard(true)">刷新叫号屏</button>
+            </div>
+          </div>
+          <div class="queue-board-list" id="queueBoardList"></div>
+        </div>
+
         <div class="card">
           <div class="card-title">今日候诊队列 <span id="wbDate" class="subtitle"></span></div>
           <div class="tbl-wrap">
@@ -1121,11 +1140,11 @@
           </div>
         </div>
         <div class="card" style="margin-top:16px">
-          <div class="card-title">今日预约 <span class="subtitle">含已到店与未到店；未到店可一键签到</span></div>
+          <div class="card-title">今日预约 <span class="subtitle">含已到店与未到店；未到店可一键签到，可叫号</span></div>
           <div class="tbl-wrap">
             <table class="compact">
               <thead><tr><th>患者</th><th>病历号</th><th>时间</th><th>医生</th>
-                <th>到店状态</th><th>操作</th></tr></thead>
+                <th>号票</th><th>到店状态</th><th>操作</th></tr></thead>
               <tbody id="wbAppointmentBody"></tbody>
             </table>
           </div>
@@ -1248,7 +1267,8 @@
           <div class="tbl-wrap">
             <table class="compact">
               <thead><tr><th>单号</th><th>患者</th><th>产品</th><th>牙位</th><th>数量</th>
-                <th>加工厂</th><th>下单</th><th>预计交付</th><th>金额</th><th>状态</th><th>操作</th></tr></thead>
+                <th>加工厂</th><th>下单</th><th>SLA 交期</th><th>生产节点</th>
+                <th>金额</th><th>毛利</th><th>状态</th><th>操作</th></tr></thead>
               <tbody id="dtBody"></tbody>
             </table>
           </div>
@@ -1808,6 +1828,8 @@
           </div>
           <div style="display:flex;gap:8px">
             <button class="btn btn-ghost" onclick="loadSchedule(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="ops:schedule:chair" onclick="openChairManager()">椅位管理</button>
+            <button class="btn btn-ghost" data-perm="ops:schedule:template" onclick="openTemplateList()">排班模板</button>
             <button class="btn btn-ghost" data-perm="ops:schedule:view" onclick="openDoctorManager()">医生管理</button>
             <button class="btn btn-ghost" data-perm="ops:schedule:manage" onclick="openShiftModal()">新增排班</button>
             <button class="btn btn-primary" data-perm="ops:schedule:manage" onclick="openAppointmentModal()">+ 新增预约</button>
@@ -1876,19 +1898,34 @@
           </div>
         </div>
 
-        <!-- 号格与排班 -->
+        <!-- 号格与排班：医生号格（默认，原有行为）/ 椅位号格（v41） -->
         <div id="schedShiftView" style="display:none">
-          <div class="card">
+          <div class="sched-views" style="margin-bottom:12px">
+            <button class="tab active" id="schedGridDoctor" onclick="switchShiftGrid('doctor')">医生号格</button>
+            <button class="tab" id="schedGridChair" onclick="switchShiftGrid('chair')">椅位号格</button>
+            <div class="sched-views-tools">
+              <span class="subtitle" id="schedGridHint">医生号格：一行一位医生，绿色为可约时段</span>
+            </div>
+          </div>
+          <div class="card" id="schedDoctorGridView">
             <div class="card-title">号格日历 <span class="subtitle">绿色为可约时段，点时段直接建预约</span></div>
             <div class="tbl-wrap">
               <table class="compact"><thead><tr><th>医生</th><th>时段</th></tr></thead>
                 <tbody id="scheduleCalBody"></tbody></table>
             </div>
           </div>
-          <div class="card" style="margin-top:16px">
-            <div class="card-title">排班列表 <span class="subtitle">按日期与医生查看已新增班次</span></div>
+          <div class="card" id="schedChairGridView" style="display:none">
+            <div class="card-title">椅位号格 <span class="subtitle">列=椅位，行=时段；已约格显示患者，空格可直接建单</span></div>
+            <div id="schedChairUnassigned" class="field-hint" style="margin-bottom:8px"></div>
             <div class="tbl-wrap">
-              <table class="compact"><thead><tr><th>日期</th><th>医生</th><th>出诊时段</th><th>号长</th><th>状态</th></tr></thead>
+              <table class="compact chair-grid"><thead id="schedChairHead"></thead>
+                <tbody id="schedChairBody"></tbody></table>
+            </div>
+          </div>
+          <div class="card" style="margin-top:16px">
+            <div class="card-title">排班列表 <span class="subtitle">按日期与医生查看已新增班次；模板生成的班次标注来源</span></div>
+            <div class="tbl-wrap">
+              <table class="compact"><thead><tr><th>日期</th><th>医生</th><th>出诊时段</th><th>号长</th><th>椅位</th><th>来源</th><th>状态</th></tr></thead>
                 <tbody id="shiftListBody"></tbody></table>
             </div>
           </div>
@@ -2053,6 +2090,6 @@
   </aside>
 </div>
 
-<script src="assets/js/console.js?v=9.11"></script>
+<script src="assets/js/console.js?v=9.12"></script>
 </body>
 </html>

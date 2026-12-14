@@ -192,6 +192,22 @@ chiyu:
     push-enabled: ${CHIYU_WXMP_PUSH_ENABLED:true}
     console-url: ${CHIYU_WXMP_CONSOLE_URL:}
 
+  # ---- v41 三个后台定时任务（可独立关闭，出问题不用改代码）----
+  # 预约提醒：默认每天 09:00 与 18:00 扫「次日 + 当日剩余」的已确认预约。
+  # 幂等由 appointment_notice(appointment_id, notice_type) 唯一键保证，重复执行不会重复推。
+  reminder:
+    enabled: ${CHIYU_REMINDER_ENABLED:true}
+    cron: ${CHIYU_REMINDER_CRON:0 0 9,18 * * ?}
+  # 随访补生成：默认每天 07:00 按回访规则补齐近 30 天已完成就诊的任务。
+  # 与手工「生成回访」共用同一套 sourceKey 幂等，不会重复建任务。
+  followup:
+    enabled: ${CHIYU_FOLLOWUP_ENABLED:true}
+    cron: ${CHIYU_FOLLOWUP_CRON:0 0 7 * * ?}
+  # 技工单 SLA 预警：默认每天 09:30 按门店汇总超期单并推送。
+  denture:
+    sla-enabled: ${CHIYU_DENTURE_SLA_ENABLED:true}
+    sla-cron: ${CHIYU_DENTURE_SLA_CRON:0 30 9 * * ?}
+
 logging:
   level:
     com.chiyu: DEBUG
@@ -415,6 +431,11 @@ mybatis-plus:
 chiyu:
   private:
     fixed-tenant-id: ${CHIYU_PRIVATE_TENANT_ID:1001}
+  # v41：老库结构自动升级。桌面版是双击升级，用户不会手工执行 sql 脚本，
+  # 因此由 H2AutoUpgradeRunner 在启动时按 classpath:db/h2/*.sql 执行一次幂等 DDL。
+  # 只对 H2 生效；MySQL 私有化部署保持手动迁移（启动时偷偷改生产库结构是不可接受的）。
+  db:
+    auto-upgrade: ${CHIYU_DB_AUTO_UPGRADE:true}
   auth:
     jwt-secret: ${CHIYU_JWT_SECRET:chiyu-standalone-local-secret-change-me-2026}
     single-session: false

@@ -88,7 +88,7 @@ public class PatientAppointmentController {
         return storeGuard.call(req.storeId(), () -> {
             Appointment appt = appointmentService.bookForPatient(patientId, new BookCommand(
                     null, req.doctorId(), req.serviceItemId(), req.date(), req.time(),
-                    name, patient.getPhoneMasked()));
+                    name, patient.getPhoneMasked(), BookCommand.SOURCE_MINIAPP));
             return R.ok(toView(appt));
         });
     }

@@ -8,15 +8,19 @@ import com.chiyu.common.R;
 import com.chiyu.domain.ClinicVisit;
 import com.chiyu.dto.ClinicCommands.VisitCommand;
 import com.chiyu.dto.ClinicCommands.VisitStatusCommand;
+import com.chiyu.ops.QueueService;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.Map;
 
 /** 今日工作：当日 KPI、候诊队列、到诊登记与状态流转。 */
@@ -26,15 +30,31 @@ import java.util.Map;
 public class WorkbenchController {
 
     private final WorkbenchService service;
+    private final QueueService queueService;
 
-    public WorkbenchController(WorkbenchService service) {
+    public WorkbenchController(WorkbenchService service, QueueService queueService) {
         this.service = service;
+        this.queueService = queueService;
     }
 
     @RequiresPerm(Perm.CLINIC_WORKBENCH_VIEW)
     @GetMapping
     public R<Map<String, Object>> today() {
         return R.ok(service.today());
+    }
+
+    /**
+     * 候诊叫号屏数据（v41）。
+     * <p>
+     * 前端轮询这个接口刷新「当前叫到几号」；不传 date 即当天。
+     * 单独成接口而不塞进 {@code today()}：候诊屏每 10~15 秒刷一次，
+     * 不该连带把当日 KPI 与欠费汇总重算一遍。
+     */
+    @RequiresPerm(Perm.CLINIC_WORKBENCH_VIEW)
+    @GetMapping("/queue")
+    public R<Map<String, Object>> queue(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return R.ok(queueService.queue(date));
     }
 
     @RequiresPerm(Perm.CLINIC_PATIENT_MANAGE)

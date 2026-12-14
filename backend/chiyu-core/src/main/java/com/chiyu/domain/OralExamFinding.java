@@ -1,6 +1,7 @@
 package com.chiyu.domain;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -37,6 +38,27 @@ public class OralExamFinding {
     private String suggestTime;
 
     private String note;
+
+    // ---- v41 牙周专科指标（均可空，旧记录不回溯） ----
+    /** 牙周袋深度 mm，0–15 */
+    private Integer pocketDepth;
+    /** 松动度 0–3 */
+    private Integer mobility;
+    /** 探诊出血 0 无 / 1 有 */
+    private Integer bleeding;
+    /** 临床附着丧失 mm，0–15 */
+    private Integer attachmentLoss;
+    /** 根分叉病变 0–3 */
+    private Integer furcation;
+
+    /**
+     * 牙周风险指数（0–100），<b>不落库</b>。
+     * <p>
+     * 口径写在 {@code PerioRisk} 里并对外文档化：改口径只需重新读一次，
+     * 不会出现「库里存的是旧算法的分」这种无法追溯的历史包袱。
+     */
+    @TableField(exist = false)
+    private Integer perioRisk;
 
     private LocalDateTime createdAt;
 }
