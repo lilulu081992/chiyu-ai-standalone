@@ -373,3 +373,50 @@ logging:
   level:
     root: INFO
     com.chiyu: INFO
+
+---
+# =============================================================================
+# standalone profile：真·单机版（桌面安装包双击启动时使用）
+# -----------------------------------------------------------------------------
+# 与 local 的区别：
+#   · 数据库落文件（H2），关掉程序数据还在；local 是内存库，一关就没了
+#   · 数据目录由桌面启动器通过环境变量注入，默认在用户 AppData 下，不写程序目录
+#   · 首次启动启动器会传 CHIYU_SQL_INIT=always 建表灌种子，
+#     之后固定 never —— data.sql 是全量 DELETE+INSERT，日常绝不能重复执行
+#   · 打开单诊所私有化，跳过商户合同/门店授权/AI 额度等计费治理
+#   · 关闭所有演示后门（dev-header-fallback / mock 登录）
+# =============================================================================
+spring:
+  config:
+    activate:
+      on-profile: standalone
+  datasource:
+    url: jdbc:h2:file:${CHIYU_DATA_DIR:./data}/db/chiyu;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: ${CHIYU_SQL_INIT:never}
+  h2:
+    console:
+      enabled: false
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+
+chiyu:
+  private:
+    fixed-tenant-id: ${CHIYU_PRIVATE_TENANT_ID:1001}
+  auth:
+    jwt-secret: ${CHIYU_JWT_SECRET:chiyu-standalone-local-secret-change-me-2026}
+    single-session: false
+    dev-header-fallback: false
+  storage:
+    type: local
+    root: ${CHIYU_STORAGE_ROOT:./uploads}
+  speech:
+    provider: mock
+  miniapp:
+    mock-login: false

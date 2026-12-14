@@ -76,14 +76,26 @@
 
 ## 快速开始
 
-### 环境要求
+### 方式一：Windows 单机安装包（推荐，零依赖）
+
+到 [Releases](../../releases) 下载 `ChiyuConsole-Standalone-1.0.0-win-x64.zip`（75MB），解压到任意目录，双击 `ChiyuConsole.exe`。
+
+程序**自带 Java 运行时与数据库**：不需要装 Docker、Java、MySQL，不需要联网，也没有服务器地址要填。首次启动会初始化数据库约 1 分钟，之后每次约 20 秒；关闭窗口服务即停，数据留在 `%LOCALAPPDATA%\ChiyuConsole\data`。
+
+同事的电脑要看数据，不用各自安装，浏览器打开 `http://这台电脑的IP:18088` 就行。
+
+### 方式二：Docker 部署（Linux 服务器 / 多人长期共用一台机器）
+
+适合把系统放在一台常开的服务器上，多台电脑同时使用。
+
+#### 环境要求
 
 - 一台机器：Linux（推荐 Ubuntu 22.04+）或 Windows 10/11（装 Docker Desktop）
 - 内存 ≥ 4GB（生产建议 8GB）
 - 磁盘 ≥ 20GB
 - 已安装 Docker 24+ 与 Docker Compose v2
 
-### 三步启动
+#### 三步启动
 
 ```bash
 git clone https://gitee.com/<your-name>/chiyu-ai-standalone.git
@@ -143,8 +155,9 @@ chiyu-ai-standalone/
 │   ├── backup-private.sh       # 备份脚本
 │   └── cleanup.sh
 ├── docs/                       # 部署与使用文档
-├── desktop/                    # Electron 桌面客户端（默认连本机 8088）
-│   ├── main.js / preload.js / settings.html
+├── desktop/                    # 桌面客户端
+│   ├── win/                    # 单机版（.NET + WebView2，内置 Java 服务）
+│   ├── main.js / preload.js / settings.html   # Electron 壳（连远程服务器时用）
 │   ├── build-mac.sh            # macOS 上构建 dmg
 │   ├── launcher/               # 免安装启动器（win / mac）
 │   └── package.json            # electron-builder 配置（win / mac / linux）
@@ -172,28 +185,33 @@ chiyu-ai-standalone/
 
 ---
 
-## 客户端（桌面 / 手机）
+## 客户端与多端形态
 
-系统是纯 Web 的，任何浏览器都能用。以下是可选的原生客户端，装不装都不影响使用。
-
-| 平台 | 形态 | 获取方式 |
+| 形态 | 说明 | 获取 |
 |---|---|---|
-| Windows | 安装包 `ChiyuConsole-Setup-1.0.0.exe`（890KB 单文件） | **已随仓库提供**：见 [release/](release/)，或从 Release 页下载 |
-| macOS | `ChiyuConsole-1.0.0-mac-{x64,arm64}.dmg` | **必须在 macOS 上**：`bash desktop/build-mac.sh`，或从 CI 下载 |
-| Android | `chiyu-mobile-debug.apk` | `bash mobile/build-apk.sh`（需 Android SDK），或从 CI 下载 |
-| 任意 | 免安装启动器 | `desktop/launcher/win`、`desktop/launcher/mac` 里的脚本，双击即用 |
+| **Windows 单机版**（推荐） | 自带 Java 运行时 + H2 数据库，双击即用，无服务器概念 | [Releases](../../releases) 里的 `ChiyuConsole-Standalone-1.0.0-win-x64.zip` |
+| 局域网多机 | 单机版那台电脑当主机，其余电脑浏览器访问 `http://主机IP:18088` | 无需安装 |
+| Electron 桌面壳 | 连远程服务器时用，跨三平台 | `cd desktop && npm ci && npm run dist:win` |
+| macOS | `.app` / dmg | **必须在 macOS 上**：`bash desktop/build-mac.sh` |
+| Android | WebView 壳，填服务器地址 | `bash mobile/build-apk.sh`（需 Android SDK） |
 
-Windows 客户端不是 Electron，而是用 .NET Framework 4.8 + 系统 WebView2 运行时写的原生程序（源码在 `desktop/win/`）。好处是只有 890KB、启动快、不捆绑 100MB 的浏览器内核；代价是依赖 Win10 1903+ 自带的 WebView2 运行时（Win11 与装了新版 Edge 的机器都有，缺失时程序会给出下载链接）。
+### Windows 单机版是怎么做的
 
-安装包做了什么：解压到 `%LOCALAPPDATA%\ChiyuConsole\app`，创建桌面与开始菜单快捷方式，卸载时只删程序不动服务器数据，并保留你填过的服务器地址。
+拒绝 Electron 那套 100MB 内核，改用三层原生拼装：
 
-三点说明：
+1. **客户层**：`.NET Framework 4.8 + WebView2` 的 58KB 原生窗口程序（`desktop/win/Program.cs`）
+2. **服务层**：`jlink` 裁剪出的 50MB Java 运行时 + `chiyu-admin.jar`，启动参数走 `standalone` profile
+3. **数据层**：H2 文件库落在 `%LOCALAPPDATA%\ChiyuConsole\data\db`，关掉程序数据还在
 
-1. **dmg 无法在 Windows/Linux 上产出**。dmg 依赖 macOS 的 `hdiutil` 与 `codesign`，electron-builder 会直接拒绝跨平台构建 mac 目标。Windows 上请只跑 `dist:win`。
-2. **APK 需要 Android SDK**（JDK 21 + platform-tools + platforms;android-34 + build-tools;34.0.0）。没装的话 `build-apk.sh` 会给出提示。
-3. CI 已配好三平台构建：`.github/workflows/build-clients.yml`，手动触发或打 `v*` 标签即可，产物在 Artifacts 里。Gitee 用户可把同一份 YAML 挪到 Gitee Go 使用。
+双击后的完整动作：找空闲端口 → 首次则建表灌种子（`CHIYU_SQL_INIT=always`）→ 轮询健康检查 → 内嵌窗口打开 → 关闭窗口时 `taskkill /T` 停掉 Java，不留后台进程。
 
-桌面端默认连 `http://localhost:8088`（客户端与服务同机时零配置）；服务在别的机器上时，首次启动连不上会自动跳到设置页，填局域网地址即可。移动端首次启动会让你填服务器地址，填一次就会记住。
+关键设计取舍：`data.sql` 是全量 `DELETE+INSERT`，所以初始化只跑一次，之后固定 `never`，否则每次启动都会把业务数据冲掉。
+
+### 其他平台为什么不能在这里出包
+
+- **dmg**：依赖 macOS 的 `hdiutil` 与 `codesign`，electron-builder 明确拒绝跨平台构建，物理上无法在 Windows 产出
+- **APK**：需要 Android SDK（android.jar + build-tools），本机未安装
+- 两者都已在 `.github/workflows/build-clients.yml` 里配好 CI job，推到 GitHub 触发 Actions 即可出包
 
 ---
 
