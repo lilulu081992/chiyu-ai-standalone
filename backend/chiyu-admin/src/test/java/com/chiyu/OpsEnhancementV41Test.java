@@ -28,6 +28,10 @@ import com.chiyu.dto.OpsCommands.ChairCommand;
 import com.chiyu.dto.OpsCommands.ShiftCommand;
 import com.chiyu.dto.OpsCommands.ShiftTemplateCommand;
 import com.chiyu.dto.OpsCommands.VisitProfileCommand;
+import com.chiyu.api.ScheduleController;
+import com.chiyu.domain.MessageRecord;
+import com.chiyu.domain.PrintTemplate;
+import com.chiyu.dto.TemplateCommands.PrintTemplateCommand;
 import com.chiyu.ops.ChairService;
 import com.chiyu.ops.QueueService;
 import com.chiyu.ops.ReminderScheduler;
@@ -35,6 +39,8 @@ import com.chiyu.ops.ScheduleService;
 import com.chiyu.ops.ShiftTemplateService;
 import com.chiyu.ops.ShiftTemplateService.ApplyResult;
 import com.chiyu.repository.AppointmentNoticeMapper;
+import com.chiyu.repository.MessageRecordMapper;
+import com.chiyu.template.TemplateCenterService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -43,10 +49,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -80,6 +88,8 @@ class OpsEnhancementV41Test {
     @Autowired private DentureService dentureService;
     @Autowired private ClinicPatientService patientService;
     @Autowired private AppointmentNoticeMapper noticeMapper;
+    @Autowired private MessageRecordMapper messageRecordMapper;
+    @Autowired private TemplateCenterService templateCenterService;
 
     /** 固定取下一个工作日，避免周末跑测试时演示医生不在出诊日 */
     private final LocalDate workday = nextWeekday();
@@ -291,6 +301,34 @@ class OpsEnhancementV41Test {
         @SuppressWarnings("unchecked")
         Map<String, Object> current = (Map<String, Object>) screen.get("current");
         assertThat(current.get("queueNo")).isEqualTo(1);
+
+        // 叫号同时投递站内信（计划 P0-B：叫号广播站内信）；甲被叫两次 → 两条，乙一条
+        Long toFirst = messageRecordMapper.selectCount(new LambdaQueryWrapper<MessageRecord>()
+                .eq(MessageRecord::getClinicPatientId, p1.getId())
+                .eq(MessageRecord::getChannel, "INAPP")
+                .eq(MessageRecord::getTitle, "叫号提醒"));
+        assertThat(toFirst).isEqualTo(2);
+        assertThat(messageRecordMapper.selectOne(new LambdaQueryWrapper<MessageRecord>()
+                .eq(MessageRecord::getClinicPatientId, p2.getId())
+                .eq(MessageRecord::getTitle, "叫号提醒")).getContent()).contains("2 号");
+    }
+
+    @Test
+    @DisplayName("接口契约：日历同时支持根路径与 /calendar；技工单打印模板类型可用")
+    void compatibilityContracts() throws Exception {
+        // 计划接口清单写的是 /ops/schedule/calendar，v40 前端打的是根路径。
+        // 两个都要能通，否则「按文档对接」和「不升级前端」只能二选一。
+        GetMapping mapping = ScheduleController.class
+                .getMethod("calendar", LocalDate.class, Long.class, Long.class, String.class)
+                .getAnnotation(GetMapping.class);
+        assertThat(mapping).isNotNull();
+        assertThat(Arrays.asList(mapping.value())).contains("", "/calendar");
+
+        // 技工单打印（job slip）：类型白名单不含它时，加工单只能拿收费票据版式顶
+        PrintTemplate t = templateCenterService.createTemplate(new PrintTemplateCommand(
+                "技工单打印", "job_slip", null, null, null, null, null, null,
+                "牙位/色号/交期", null, null, null, null, null, null, null, null, null));
+        assertThat(t.getTemplateType()).isEqualTo("job_slip");
     }
 
     // ---------------------------------------------------------------- 牙周指标

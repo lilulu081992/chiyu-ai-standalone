@@ -10473,7 +10473,9 @@
   // ==================== v37 价目与模板（迁移自智齿云 tech_items / tech_combos / receipt_templates） ====================
   const PT_TYPE = {
     receipt: '收费票据', medical_record: '病历', treatment: '治疗单', prescription: '处方',
-    consent: '知情同意书', appointment: '预约单', imaging_report: '检查报告'
+    consent: '知情同意书', appointment: '预约单', imaging_report: '检查报告',
+    // v41：技工单随件送厂的 job slip；牙位/色号/交期/加工厂在票据版式里排不下
+    job_slip: '技工单'
   };
   const TPL = { tab: 'charge', charges: [], combos: [], prints: [], comboLines: [] };
 

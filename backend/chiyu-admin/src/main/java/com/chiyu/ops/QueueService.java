@@ -8,6 +8,8 @@ import com.chiyu.domain.Chair;
 import com.chiyu.domain.ClinicPatient;
 import com.chiyu.domain.ClinicVisit;
 import com.chiyu.domain.Doctor;
+import com.chiyu.dto.MessageCommands.SendCommand;
+import com.chiyu.message.MessageService;
 import com.chiyu.repository.AppointmentLogMapper;
 import com.chiyu.repository.AppointmentMapper;
 import com.chiyu.repository.ChairMapper;
@@ -53,16 +55,19 @@ public class QueueService {
     private final ClinicVisitMapper visitMapper;
     private final DoctorMapper doctorMapper;
     private final ChairMapper chairMapper;
+    private final MessageService messageService;
 
     public QueueService(AppointmentMapper appointmentMapper, AppointmentLogMapper logMapper,
                         ClinicPatientMapper patientMapper, ClinicVisitMapper visitMapper,
-                        DoctorMapper doctorMapper, ChairMapper chairMapper) {
+                        DoctorMapper doctorMapper, ChairMapper chairMapper,
+                        MessageService messageService) {
         this.appointmentMapper = appointmentMapper;
         this.logMapper = logMapper;
         this.patientMapper = patientMapper;
         this.visitMapper = visitMapper;
         this.doctorMapper = doctorMapper;
         this.chairMapper = chairMapper;
+        this.messageService = messageService;
     }
 
     /** 候诊屏条目 */
@@ -108,7 +113,36 @@ public class QueueService {
             log.warn("叫号并发重号，已重新分配：预约 {} → {} 号", appointmentId, queueNo);
         }
         writeLog(appointment, "CALL", "叫号 " + queueNo + " 号");
+        notifyQueue(appointment, queueNo);
         return view(appointment);
+    }
+
+    /**
+     * 叫号站内信（尽力而为）。
+     * <p>
+     * 为什么「尽力而为」：候诊屏是叫号的主渠道，站内信只是让患者在小程序里也能看到
+     * 「几号到哪把椅」。它失败绝不能把叫号动作回滚——前台已经喊了号、患者已经在走，
+     * 这时报错只会让前台再点一次，反而重号。所以这里吞掉异常只记 warn。
+     * <p>
+     * 找不到本店档案就不发：宁可没有这条站内信，也不要发给一个猜出来的同名患者。
+     */
+    private void notifyQueue(Appointment appointment, int queueNo) {
+        ClinicPatient patient = resolvePatient(appointment);
+        if (patient == null) {
+            return;
+        }
+        String chair = chairLabel(appointment.getChairId());
+        String doctor = doctorName(appointment.getDoctorId());
+        String content = "请 " + queueNo + " 号 " + patient.getName()
+                + (chair == null ? "" : " 到 " + chair)
+                + (doctor == null ? "" : "（" + doctor + "）")
+                + " 就诊。";
+        try {
+            messageService.send(new SendCommand(List.of(patient.getId()), "INAPP", "CUSTOM",
+                    null, "叫号提醒", content));
+        } catch (RuntimeException e) {
+            log.warn("叫号站内信投递失败（不影响叫号）：预约 {}，{}", appointment.getId(), e.getMessage());
+        }
     }
 
     /**

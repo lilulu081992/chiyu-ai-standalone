@@ -10,6 +10,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -61,11 +62,23 @@ class H2AutoUpgradeRunnerTest {
         JdbcTemplate jdbc = new JdbcTemplate(ds);
         H2AutoUpgradeRunner runner = new H2AutoUpgradeRunner(jdbc, ds);
 
+        // 升级前先落一条「旧行」：v40 的 appointment 没有 visit_type 列。
+        // 计划 §10 要求「旧行 visit_type 读出为 FIRST」，靠的是 ALTER 时的 DEFAULT
+        // 是否回填存量行——这一点只在真升级路径上才暴露，必须在这里钉住。
+        jdbc.update("INSERT INTO appointment (id, tenant_id, appoint_date) VALUES (99, 1001, DATE '2026-12-13')");
+
         assertDoesNotThrow(() -> runner.run(null));
 
-        // 1) 预约新列可读（能 SELECT 就说明列存在且类型可映射）
-        List<?> rows = jdbc.queryForList("SELECT visit_type, est_minutes, chair_id, queue_no FROM appointment");
-        assertTrue(rows.isEmpty(), "旧库没有预约数据，查询应返回空集合");
+        assertThat(jdbc.queryForObject(
+                "SELECT visit_type FROM appointment WHERE id = 99", String.class))
+                .isEqualTo("FIRST");
+
+        // 1) 预约新列可读（能 SELECT 就说明列存在且类型可映射），
+        //    且升级前就存在的那条旧行必须被默认值回填为 FIRST（计划 §10 兼容性要求）
+        List<java.util.Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT visit_type, est_minutes, chair_id, queue_no FROM appointment WHERE id = 99");
+        assertEquals(1, rows.size());
+        assertEquals("FIRST", rows.get(0).get("visit_type"));
 
         // 2) 排班、牙周、技工单的新列
         assertDoesNotThrow(() -> jdbc.queryForList("SELECT chair_id, template_id FROM doctor_shift"));

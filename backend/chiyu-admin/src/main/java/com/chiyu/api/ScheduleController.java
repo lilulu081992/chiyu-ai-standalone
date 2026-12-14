@@ -71,9 +71,13 @@ public class ScheduleController {
      * <p>
      * 返回结构按 {@code view} 分两种：医生视图仍是数组（v40 结构不变），
      * 椅位视图是带列定义的对象。前端按同一个接口切换视图，不必记两套地址。
+     * <p>
+     * 同时挂 {@code ""} 与 {@code /calendar} 两个路径：v40 及以前前端一直打根路径，
+     * 而改造计划与对外接口清单写的是 {@code /ops/schedule/calendar}。
+     * 两个都留，既有调用不用改，新对接方按文档写也能通。
      */
     @RequiresPerm(Perm.OPS_SCHEDULE_VIEW)
-    @GetMapping
+    @GetMapping({"", "/calendar"})
     public R<Object> calendar(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Long doctorId,

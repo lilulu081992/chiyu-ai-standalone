@@ -41,7 +41,10 @@ import java.util.Set;
 public class TemplateCenterService {
 
     private static final Set<String> TEMPLATE_TYPES = Set.of("receipt", "medical_record", "treatment",
-            "prescription", "consent", "appointment", "imaging_report");
+            "prescription", "consent", "appointment", "imaging_report",
+            // v41：技工单打印（job slip）。加工单要随件送厂，缺这一档只能拿收费票据顶，
+            // 牙位/色号/交期这些字段在票据版式里排不下
+            "job_slip");
 
     private static final int MAX_LIST = 500;
 
