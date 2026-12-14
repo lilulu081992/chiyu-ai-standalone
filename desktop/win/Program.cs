@@ -229,7 +229,10 @@ namespace ChiyuConsole
             baseUrl = "http://127.0.0.1:" + port;
 
             bool firstRun = !File.Exists(Path.Combine(dataDir, "db", "chiyu.mv.db"));
-            string secret = EnsureSecret();
+            string secret = EnsureSecret("secret.txt");
+            // 门店大模型 Key 的 AES 主密钥。必须与 JWT 密钥分开：它一旦变了，
+            // 库里已存的 Key 就解不开（会被标记为失效），所以单独一个文件持久化。
+            string llmSecret = EnsureSecret("llm-secret.txt");
 
             ProcessStartInfo psi = new ProcessStartInfo();
             psi.FileName = javaExe;
@@ -248,6 +251,7 @@ namespace ChiyuConsole
             psi.EnvironmentVariables["CHIYU_STORAGE_ROOT"] = Path.Combine(dataDir, "uploads");
             psi.EnvironmentVariables["LOG_DIR"] = Path.Combine(dataDir, "logs");
             psi.EnvironmentVariables["CHIYU_JWT_SECRET"] = secret;
+            psi.EnvironmentVariables["CHIYU_LLM_KEY_SECRET"] = llmSecret;
             psi.EnvironmentVariables["CHIYU_PRIVATE_TENANT_ID"] = "1001";
             psi.EnvironmentVariables["CHIYU_SQL_INIT"] = firstRun ? "always" : "never";
 
@@ -405,9 +409,9 @@ namespace ChiyuConsole
             }
         }
 
-        private string EnsureSecret()
+        private string EnsureSecret(string fileName)
         {
-            string path = Path.Combine(dataDir, "secret.txt");
+            string path = Path.Combine(dataDir, fileName);
             try
             {
                 if (File.Exists(path))

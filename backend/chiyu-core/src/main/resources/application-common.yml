@@ -243,6 +243,12 @@ chiyu:
     # 本地不接云服务，音频接入层仍可通过 {"type":"text"} 指令跑通对话
     provider: mock
 
+  assistant:
+    llm:
+      # 本地开发兜底，避免「门店 AI 模型设置」保存 Key 直接 503。
+      # 生产（prod / private）不覆盖这里，必须走环境变量，绝不留默认值
+      key-secret: ${CHIYU_LLM_KEY_SECRET:chiyu-local-dev-llm-key-2026}
+
   media:
     # 本地允许匿名连 /ws/media，方便用脚本或测试客户端联调；生产必须关闭
     allow-anonymous: true
@@ -416,6 +422,13 @@ chiyu:
   storage:
     type: local
     root: ${CHIYU_STORAGE_ROOT:./uploads}
+  # 门店大模型 Key 的 AES 主密钥。桌面启动器会用 data\llm-secret.txt 里的随机串
+  # 通过 CHIYU_LLM_KEY_SECRET 覆盖这里；直接用 java -jar 启动时用下面这个默认值兜底，
+  # 否则「门店 AI 模型设置」保存 Key 会报 503（未配置加密主密钥）。
+  # 注意：这个值一旦变了，库里已存的 Key 就解不开，会被标记为失效，需要重新填一次。
+  assistant:
+    llm:
+      key-secret: ${CHIYU_LLM_KEY_SECRET:chiyu-standalone-llm-default-change-me-2026}
   speech:
     provider: mock
   miniapp:

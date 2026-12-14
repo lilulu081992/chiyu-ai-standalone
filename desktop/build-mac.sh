@@ -99,6 +99,11 @@ if [ ! -s "$DATA/secret.txt" ]; then
   openssl rand -base64 48 > "$DATA/secret.txt"
 fi
 export CHIYU_JWT_SECRET="$(cat "$DATA/secret.txt")"
+# 门店大模型 Key 的 AES 主密钥：单独一个文件，换掉会导致已存 Key 解不开
+if [ ! -s "$DATA/llm-secret.txt" ]; then
+  openssl rand -base64 48 > "$DATA/llm-secret.txt"
+fi
+export CHIYU_LLM_KEY_SECRET="$(cat "$DATA/llm-secret.txt")"
 export CHIYU_DATA_DIR="$DATA"
 export CHIYU_STORAGE_ROOT="$DATA/uploads"
 export CHIYU_PRIVATE_TENANT_ID=1001
