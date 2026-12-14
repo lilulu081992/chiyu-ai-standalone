@@ -339,6 +339,10 @@ namespace ChiyuConsole
             try
             {
                 string userData = Path.Combine(dataDir, "webview2");
+                // 每次启动清一次 HTTP 缓存：单机版的静态资源靠 console.html 里的 ?v= 手工维护版本号，
+                // 一旦改了样式却忘了改版本号，WebView2 会一直复用旧 CSS，用户看到的就是「界面没更新」。
+                // 本地服务读盘很快，这点代价可以忽略；只清缓存目录，不动登录态。
+                ClearWebviewCache(userData);
                 CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, userData, null);
                 await webView.EnsureCoreWebView2Async(env);
                 webView.CoreWebView2.Settings.AreDevToolsEnabled = false;
@@ -357,6 +361,35 @@ namespace ChiyuConsole
             {
                 ShowError("内嵌浏览器初始化失败：" + ex.Message +
                           "\n\n请安装 Microsoft Edge WebView2 Runtime 后重试。");
+            }
+        }
+
+        /// <summary>
+        /// 清掉 WebView2 的资源缓存目录。
+        /// 只删 Cache / Code Cache / GPUCache，保留 Cookie 与 LocalStorage，
+        /// 这样不会把用户登录态清掉；删不掉时静默跳过（进程异常退出可能留下文件锁）。
+        /// </summary>
+        private void ClearWebviewCache(string userData)
+        {
+            string[] caches = new string[]
+            {
+                Path.Combine(userData, "EBWebView", "Default", "Cache"),
+                Path.Combine(userData, "EBWebView", "Default", "Code Cache"),
+                Path.Combine(userData, "EBWebView", "Default", "GPUCache")
+            };
+            foreach (string dir in caches)
+            {
+                try
+                {
+                    if (Directory.Exists(dir))
+                    {
+                        Directory.Delete(dir, true);
+                    }
+                }
+                catch
+                {
+                    // 删不掉就下次再说，不能让缓存清理影响启动
+                }
             }
         }
 
