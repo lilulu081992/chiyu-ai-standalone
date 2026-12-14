@@ -2,6 +2,8 @@
 
 > 一套可以装在自己电脑或诊所内网服务器上的口腔门诊管理系统。预约排班、电子病历、牙位检查、影像、技工单、收费结算、耗材库存、消息通知、备份还原，一个都不少。数据完全留在自己手里，不经过任何第三方云。
 
+**仓库双线同步**：[GitHub](https://github.com/lilulu081992/chiyu-ai-standalone) · [Gitee](https://gitee.com/lilulu081992/chiyu-ai-standalone)，两边代码一致，Releases 里都能下载安装包。国内下载走 Gitee 更快。
+
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-21-orange.svg)](https://adoptium.net/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-brightgreen.svg)](https://spring.io/projects/spring-boot)
