@@ -72,6 +72,10 @@ class ReportAndMeteringTest {
     }
 
     private void insertAppointment(LocalDate date, int notified) {
+        insertAppointmentWithStatus(date, "CONFIRMED", notified);
+    }
+
+    private void insertAppointmentWithStatus(LocalDate date, String status, int notified) {
         Appointment a = new Appointment();
         a.setTenantId(1001L);
         a.setPatientName("测试患者");
@@ -79,7 +83,7 @@ class ReportAndMeteringTest {
         a.setAppointDate(date);
         a.setAppointTime("10:00");
         a.setIdempotencyKey("test-" + System.nanoTime());
-        a.setStatus("CONFIRMED");
+        a.setStatus(status);
         a.setNotified(notified);
         a.setCreatedAt(LocalDateTime.now());
         appointmentMapper.insert(a);
@@ -106,6 +110,21 @@ class ReportAndMeteringTest {
     }
 
     @Test
+    @DisplayName("P1-3：INTENT_DETECT 等中间态不计入 AI 独立处理，日报与月报口径一致")
+    void dailyReportExcludesIntermediateCalls() {
+        insertSession("INTENT_DETECT", "L1", null);
+        insertSession("GREETING", "L1", null);
+        insertSession("ENDED", "L1", null);
+        insertSession("ENDED", "L2", null); // 降级调用不算 AI 独立处理
+
+        DailyReport report = dailyReportService.build(LocalDate.now());
+
+        assertThat(report.totalCalls()).isEqualTo(4);
+        // 只有 1 条 ENDED+L1 算 AI 独立处理，中间态与降级都不计
+        assertThat(report.aiHandledCalls()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("日报文本包含老板看得懂的三个数")
     void dailyReportText() {
         insertSession("EXECUTE", "L1", null);
@@ -116,7 +135,27 @@ class ReportAndMeteringTest {
 
         assertThat(text).contains("服务日报");
         assertThat(text).contains("接听率");
-        assertThat(text).contains("成功预约");
+        assertThat(text).contains("今日预约");
+        assertThat(text).contains("到诊率");
+        assertThat(report.appointments()).isEqualTo(1);
+        assertThat(report.arrivedAppointments()).isZero();
+        assertThat(report.notArrivedAppointments()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("R7-P0-1：日报预约数只算当日有效预约，已取消/已改约与未来预约不计，也不产生假告警")
+    void dailyReportIgnoresCancelledAndFutureAppointments() {
+        insertAppointmentWithStatus(LocalDate.now(), "CANCELLED", 0);
+        insertAppointmentWithStatus(LocalDate.now(), "RESCHEDULED", 0);
+        insertAppointmentWithStatus(LocalDate.now().plusDays(1), "CONFIRMED", 0);
+
+        DailyReport report = dailyReportService.build(LocalDate.now());
+
+        assertThat(report.appointments()).isZero();
+        assertThat(report.arrivedAppointments()).isZero();
+        assertThat(report.notArrivedAppointments()).isZero();
+        assertThat(report.arrivalRate()).isZero();
+        assertThat(report.highlights()).noneMatch(h -> h.contains("未能成功推送"));
     }
 
     @Test
@@ -144,9 +183,10 @@ class ReportAndMeteringTest {
         assertThat(usage.getDurationSec()).isEqualTo(120L);
 
         MeteringService.Bill bill = meteringService.bill(1001L, usage.getStatMonth());
-        assertThat(bill.monthlyFee()).isEqualByComparingTo("3000.00");
-        assertThat(bill.tax()).isEqualByComparingTo("180.00");
-        assertThat(bill.total()).isEqualByComparingTo("3180.00");
+        // R7-P1-6：账单月费与订阅发票同源（AI 套餐月费 600），不再出现 3000/3180 的第二套价格
+        assertThat(bill.monthlyFee()).isEqualByComparingTo("600.00");
+        assertThat(bill.tax()).isEqualByComparingTo("36.00");
+        assertThat(bill.total()).isEqualByComparingTo("636.00");
     }
 
     @Test

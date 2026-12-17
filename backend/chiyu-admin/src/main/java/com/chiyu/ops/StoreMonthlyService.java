@@ -20,10 +20,8 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -77,10 +75,17 @@ public class StoreMonthlyService {
                 patients.add(visit.getClinicPatientId());
             }
         }
-        int firstVisitPatients = countFirstVisit(patients, start, end);
-        int visitPatients = patients.size();
-        // 复诊 = 本月到店的人里，不是本月第一次来的那部分。本月来两次只算一个复诊人数。
-        int revisitPatients = Math.max(0, visitPatients - firstVisitPatients);
+        // 初诊 / 复诊统一走 VisitMetrics：复诊 = 本月到店但史上首次到店不在本月的人，
+        // 本月来两次仍只算一个复诊人数。财务对账与 AI 趋势使用同一个工具。
+        List<ClinicVisit> history = patients.isEmpty() ? List.of() : visitMapper.selectList(
+                new LambdaQueryWrapper<ClinicVisit>()
+                        .select(ClinicVisit::getClinicPatientId, ClinicVisit::getVisitDate)
+                        .in(ClinicVisit::getClinicPatientId, patients)
+                        .ne(ClinicVisit::getStatus, "CANCELLED"));
+        VisitMetrics.Statistics metrics = VisitMetrics.of(visits, history, start, end);
+        int visitPatients = metrics.visitPatients();
+        int firstVisitPatients = metrics.firstVisitPatients();
+        int revisitPatients = metrics.revisitPatients();
 
         List<Appointment> appointments = appointmentMapper.selectList(new LambdaQueryWrapper<Appointment>()
                 .ge(Appointment::getAppointDate, start)
@@ -112,41 +117,10 @@ public class StoreMonthlyService {
                 appointments.size(),
                 appointmentPatients.size(),
                 arrived,
-                percent(arrived, appointments.size()),
-                percent(revisitPatients, visitPatients),
+                VisitMetrics.percent(arrived, appointments.size()),
+                metrics.revisitRatePercent(),
                 bills.size(),
                 canSeeMoney(tenantId) ? money(bills) : null);
-    }
-
-    /**
-     * 初诊人数：本月就诊的患者里，史上首次到店落在本月的。
-     * <p>
-     * 只取 id 与日期两列，患者数是一个月的到店人数（几十到几百），
-     * 历史行数有限，比在 SQL 里 group by + 列别名大小写（H2 与 MySQL 不一致）可靠得多。
-     */
-    private int countFirstVisit(Set<Long> patients, LocalDate start, LocalDate end) {
-        if (patients.isEmpty()) {
-            return 0;
-        }
-        List<ClinicVisit> history = visitMapper.selectList(new LambdaQueryWrapper<ClinicVisit>()
-                .select(ClinicVisit::getClinicPatientId, ClinicVisit::getVisitDate)
-                .in(ClinicVisit::getClinicPatientId, patients)
-                .ne(ClinicVisit::getStatus, "CANCELLED"));
-        Map<Long, LocalDate> firstDates = new HashMap<>();
-        for (ClinicVisit visit : history) {
-            if (visit.getClinicPatientId() == null || visit.getVisitDate() == null) {
-                continue;
-            }
-            firstDates.merge(visit.getClinicPatientId(), visit.getVisitDate(),
-                    (a, b) -> a.isBefore(b) ? a : b);
-        }
-        int count = 0;
-        for (LocalDate first : firstDates.values()) {
-            if (!first.isBefore(start) && !first.isAfter(end)) {
-                count++;
-            }
-        }
-        return count;
     }
 
     /** 预约到诊数：本月的预约里，已经产生到诊记录（且未取消）的条数 */
@@ -168,18 +142,24 @@ public class StoreMonthlyService {
     private StoreMonthlyView.Money money(List<Bill> bills) {
         BigDecimal receivable = BigDecimal.ZERO;
         BigDecimal received = BigDecimal.ZERO;
+        int paidBillCount = 0;
         for (Bill bill : bills) {
             receivable = receivable.add(nvl(bill.getReceivable()));
-            received = received.add(nvl(bill.getPaidAmount()).subtract(nvl(bill.getRefundedAmount())));
+            BigDecimal billNet = nvl(bill.getPaidAmount()).subtract(nvl(bill.getRefundedAmount()));
+            received = received.add(billNet);
+            if (billNet.signum() > 0) {
+                paidBillCount++;
+            }
         }
         BigDecimal outstanding = receivable.subtract(received);
         if (outstanding.signum() < 0) {
             // 预交款或退费导致的负数不是"欠费"，按 0 计，避免概览上出现负应收
             outstanding = BigDecimal.ZERO;
         }
-        BigDecimal avgTicket = bills.isEmpty() ? BigDecimal.ZERO
-                : received.divide(BigDecimal.valueOf(bills.size()), 2, RoundingMode.HALF_UP);
-        return new StoreMonthlyView.Money(received, receivable, outstanding, avgTicket);
+        // R6-P1-6：客单价 = 实收 ÷ 已收款账单数（净已收>0），未收款新单不摊薄客单价
+        BigDecimal avgTicket = paidBillCount == 0 ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                : received.divide(BigDecimal.valueOf(paidBillCount), 2, RoundingMode.HALF_UP);
+        return new StoreMonthlyView.Money(received, receivable, outstanding, avgTicket, paidBillCount);
     }
 
     /** 预约去重键：优先患者档案 id，其次手机号，最后姓名 */
@@ -217,13 +197,6 @@ public class StoreMonthlyService {
         } catch (DateTimeParseException e) {
             throw new BizException(400, "月份格式应为 YYYY-MM，例如 2026-12");
         }
-    }
-
-    private Integer percent(int part, int total) {
-        if (total <= 0) {
-            return null;
-        }
-        return Math.min(100, Math.round(part * 100f / total));
     }
 
     private BigDecimal nvl(BigDecimal value) {

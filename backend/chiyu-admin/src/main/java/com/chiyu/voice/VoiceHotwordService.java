@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import static com.chiyu.common.Texts.trimToNull;
 
 /**
  * 牙科热词（迁移自「智齿云」dental_hotwords）。
@@ -285,11 +286,5 @@ public class VoiceHotwordService {
         return w;
     }
 
-    private String trimToNull(String v) {
-        if (v == null) {
-            return null;
-        }
-        String t = v.trim();
-        return t.isEmpty() ? null : t;
-    }
 }
+

@@ -55,6 +55,14 @@ export function statusText(status: string): string {
   switch (status) {
     case 'CONFIRMED':
       return '待就诊'
+    case 'ARRIVED':
+      return '已到店'
+    case 'COMPLETED':
+      return '已完成'
+    case 'NO_SHOW':
+      return '未到店'
+    case 'RESCHEDULED':
+      return '已改约'
     case 'CANCELLED':
       return '已取消'
     case 'FAILED':

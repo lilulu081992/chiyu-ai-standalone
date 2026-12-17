@@ -14,7 +14,6 @@ import com.chiyu.dto.AccountCommand;
 import com.chiyu.dto.AccountUpdateCommand;
 import com.chiyu.dto.AccountView;
 import com.chiyu.dto.InitialCredential;
-import com.chiyu.dto.UserBrief;
 import com.chiyu.repository.SysUserMapper;
 import com.chiyu.repository.SysUserTenantMapper;
 import com.chiyu.repository.TenantMapper;

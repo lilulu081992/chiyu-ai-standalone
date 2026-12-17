@@ -94,8 +94,21 @@ public class ScheduleController {
     public R<List<DoctorShift>> shifts(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(required = false) Long doctorId) {
-        return R.ok(service.shifts(from, to, doctorId));
+            @RequestParam(required = false) Long doctorId,
+            @RequestParam(required = false) String date) {
+        // R4-08：前端/验收脚本常用 ?date= 单日精确查询，旧实现只认 from/to 导致 date 被静默忽略，
+        // 永远返回同一批历史排班。这里把 date 归一化为 from=to=date，并校验格式。
+        LocalDate day = null;
+        if (date != null && !date.isBlank()) {
+            try {
+                day = LocalDate.parse(date.trim());
+            } catch (Exception e) {
+                throw new IllegalArgumentException("日期格式不正确，应为 yyyy-MM-dd");
+            }
+        }
+        LocalDate effectiveFrom = day != null ? day : from;
+        LocalDate effectiveTo = day != null ? day : to;
+        return R.ok(service.shifts(effectiveFrom, effectiveTo, doctorId));
     }
 
     @RequiresPerm(Perm.OPS_SCHEDULE_MANAGE)
@@ -141,6 +154,17 @@ public class ScheduleController {
     @PutMapping("/chairs/{id}/status")
     public R<Chair> chairStatus(@PathVariable Long id, @RequestParam Integer status) {
         return R.ok(chairService.changeStatus(id, status));
+    }
+
+    /**
+     * P1-10：椅位「删除」= 软删除（停用）。历史排班与预约仍需解析出椅位名称，
+     * 物理删除会产生孤儿引用，因此这里复用 changeStatus(id, 0)，语义上对外表现为删除。
+     */
+    @RequiresPerm(Perm.OPS_SCHEDULE_CHAIR)
+    @Audited(action = "OPS_CHAIR_DELETE", targetType = "CHAIR", targetIdArg = 0)
+    @DeleteMapping("/chairs/{id}")
+    public R<Chair> deleteChair(@PathVariable Long id) {
+        return R.ok(chairService.changeStatus(id, 0));
     }
 
     // ---------------------------------------------------------------- 排班模板
@@ -197,15 +221,17 @@ public class ScheduleController {
     @RequiresPerm(Perm.OPS_SCHEDULE_MANAGE)
     @Audited(action = "OPS_APPOINTMENT_CREATE", targetType = "APPOINTMENT")
     @PostMapping("/appointments")
-    public R<Appointment> create(@RequestBody AppointmentCommand cmd) {
-        return R.ok(service.create(cmd));
+    public R<Appointment> create(@RequestBody AppointmentCommand cmd,
+                                 @RequestParam(defaultValue = "false") boolean force) {
+        return R.ok(service.create(cmd, force));
     }
 
     @RequiresPerm(Perm.OPS_SCHEDULE_MANAGE)
     @Audited(action = "OPS_APPOINTMENT_RESCHEDULE", targetType = "APPOINTMENT", targetIdArg = 0)
     @PostMapping("/appointments/{id}/reschedule")
-    public R<Appointment> reschedule(@PathVariable Long id, @RequestBody RescheduleCommand cmd) {
-        return R.ok(service.reschedule(id, cmd));
+    public R<Appointment> reschedule(@PathVariable Long id, @RequestBody RescheduleCommand cmd,
+                                     @RequestParam(defaultValue = "false") boolean force) {
+        return R.ok(service.reschedule(id, cmd, force));
     }
 
     @RequiresPerm(Perm.OPS_SCHEDULE_MANAGE)

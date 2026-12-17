@@ -8,7 +8,6 @@ import com.chiyu.auth.Perm;
 import com.chiyu.auth.RequiresPerm;
 import com.chiyu.auth.TenantOptional;
 import com.chiyu.common.R;
-import com.chiyu.domain.AuditLog;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.format.annotation.DateTimeFormat;

@@ -24,12 +24,12 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import static com.chiyu.merchant.ServiceGuard.statusText;
 
 /**
  * 平台维护门店订阅：套餐、服务期、模块与 AI 额度。
@@ -191,7 +191,8 @@ public class TenantSubscriptionService {
         TenantSubscription sub = moduleService.subscriptionOf(tenantId);
         boolean autoRenew = sub != null && sub.getAutoRenew() != null && sub.getAutoRenew() == 1;
         return new StoreFinanceView.Subscription(
-                v.skuCode(), v.skuName(), v.monthlyFee(),
+                v.skuCode(), v.skuName(), v.monthlyFee(), v.monthlyFee(),
+                store.getMonthlyFee() == null ? BigDecimal.ZERO : store.getMonthlyFee(),
                 v.aiMinutesIncluded(), v.aiMinutesCap(), v.aiOveragePrice(), v.outboundMinutesCap(),
                 v.aiUsedMinutes(), v.aiOverageMinutes(), v.aiOverageAmount(), v.outboundUsedMinutes(),
                 v.serviceStart(), v.serviceEnd(), v.statusText(), v.active(), autoRenew);
@@ -229,7 +230,8 @@ public class TenantSubscriptionService {
                 enabled.contains(ModuleCatalog.MINIAPP),
                 enabled.contains(ModuleCatalog.MARKETING),
                 enabled.contains(ModuleCatalog.AI_INBOUND),
-                secondsToMinutes(includedSeconds),
+                // R6-P1-12：展示的包含分钟固定取套餐额度，首月折算仅用于超量计算
+                sub == null ? 0 : sub.getAiMinutesIncluded(),
                 secondsToMinutes(usedSeconds),
                 secondsToMinutes(overageSeconds),
                 usage.getOverageAmount() == null ? BigDecimal.ZERO : usage.getOverageAmount(),
@@ -259,16 +261,4 @@ public class TenantSubscriptionService {
                 .orderByAsc(Tenant::getId));
     }
 
-    private String statusText(ServiceGuard.ServiceState state) {
-        return switch (state.status()) {
-            case VALID -> "服务中";
-            case EXPIRING -> "即将到期（" + state.serviceEnd() + "）";
-            case EXPIRED -> "已到期（" + state.serviceEnd() + "）";
-            case DISABLED -> "已停用";
-            case AI_DISABLED -> "AI 接听未订阅";
-            case AI_QUOTA_EXCEEDED -> "AI 分钟已达封顶";
-            case AI_OVERDUE -> "账单逾期，AI 已暂停";
-            case UNKNOWN -> "未配置服务期";
-        };
-    }
 }

@@ -35,18 +35,33 @@ public final class OpsCommands {
      * （{@code visit_type} 库默认 FIRST）。
      */
     public record AppointmentCommand(Long doctorId, String patientName, String phone,
+                                     @com.fasterxml.jackson.databind.annotation.JsonDeserialize(
+                                             using = com.chiyu.common.StrictLocalDateDeserializer.class)
                                      LocalDate date, String time, String serviceName,
                                      String source, String remark,
-                                     String visitType, Integer estMinutes, Long chairId) {
+                                     String visitType, Integer estMinutes, Long chairId,
+                                     String idempotencyKey) {
         /** 兼容 v40：不传新字段 */
         public AppointmentCommand(Long doctorId, String patientName, String phone,
                                   LocalDate date, String time, String serviceName,
                                   String source, String remark) {
-            this(doctorId, patientName, phone, date, time, serviceName, source, remark, null, null, null);
+            this(doctorId, patientName, phone, date, time, serviceName, source, remark, null, null, null, null);
+        }
+
+        /** 兼容 v41：不传幂等键 */
+        public AppointmentCommand(Long doctorId, String patientName, String phone,
+                                  LocalDate date, String time, String serviceName,
+                                  String source, String remark,
+                                  String visitType, Integer estMinutes, Long chairId) {
+            this(doctorId, patientName, phone, date, time, serviceName, source, remark,
+                    visitType, estMinutes, chairId, null);
         }
     }
 
-    public record RescheduleCommand(LocalDate date, String time, String reason) {
+    public record RescheduleCommand(
+            @com.fasterxml.jackson.databind.annotation.JsonDeserialize(
+                    using = com.chiyu.common.StrictLocalDateDeserializer.class)
+            LocalDate date, String time, String reason) {
     }
 
     public record AppointmentStatusCommand(String status, String reason) {

@@ -1,13 +1,13 @@
 package com.chiyu.ops;
 
-import com.chiyu.auth.AuthContext;
 import com.chiyu.common.BizException;
+import com.chiyu.common.Operators;
+import com.chiyu.common.Texts;
 import com.chiyu.common.tenant.TenantContext;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 
-/** 运营模块共享的租户、金额与文本校验。 */
+/** 运营模块共享的租户、金额与文本校验；纯文本/金额规则统一走 {@link Texts}。 */
 final class OpsSupport {
 
     private OpsSupport() {
@@ -18,46 +18,23 @@ final class OpsSupport {
     }
 
     static String operator() {
-        try {
-            return AuthContext.require().username();
-        } catch (RuntimeException e) {
-            return "system";
-        }
+        return Operators.currentOperator();
     }
 
     static String trimToNull(String s) {
-        if (s == null) {
-            return null;
-        }
-        String t = s.trim();
-        return t.isEmpty() ? null : t;
+        return Texts.trimToNull(s);
     }
 
     static String requireText(String value, String label, int maxLen) {
-        String t = trimToNull(value);
-        if (t == null) {
-            throw new BizException(400, label + "不能为空");
-        }
-        if (t.length() > maxLen) {
-            throw new BizException(400, label + "不能超过 " + maxLen + " 字");
-        }
-        return t;
+        return Texts.requireText(value, label, maxLen);
     }
 
     static BigDecimal money(BigDecimal value, String label) {
-        BigDecimal v = value == null ? BigDecimal.ZERO : value;
-        if (v.signum() < 0) {
-            throw new BizException(400, label + "不能为负数");
-        }
-        return v.setScale(2, RoundingMode.HALF_UP);
+        return Texts.money(value, label);
     }
 
     static BigDecimal positiveMoney(BigDecimal value, String label) {
-        BigDecimal v = money(value, label);
-        if (v.signum() <= 0) {
-            throw new BizException(400, label + "必须大于 0");
-        }
-        return v;
+        return Texts.positiveMoney(value, label);
     }
 
     static String requireTime(String value, String label) {

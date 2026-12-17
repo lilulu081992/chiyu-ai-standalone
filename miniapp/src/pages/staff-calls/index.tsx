@@ -115,7 +115,7 @@ const StaffCallsPage: React.FC = () => {
               </View>
 
               <Text className={item.summary ? styles.summary : styles.summaryMuted}>
-                {item.summary || '暂无通话摘要'}
+                {item.summary ? `AI 生成摘要：${item.summary}` : '暂无通话摘要'}
               </Text>
 
               {item.transferReason ? (

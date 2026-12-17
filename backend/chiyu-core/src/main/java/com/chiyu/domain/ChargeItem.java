@@ -36,6 +36,15 @@ public class ChargeItem {
 
     private BigDecimal outpatientPrice;
 
+    /** SERVICE 诊疗 / TECH 技工 / MATERIAL 耗材，为空按 SERVICE 处理 */
+    private String itemKind;
+
+    /** 单位技术费；与 materialFee 都为 0 时按「全额计入技术费」处理 */
+    private BigDecimal techFee;
+
+    /** 单位材料费；与 techFee 之和必须等于门诊价，否则拒绝开单 */
+    private BigDecimal materialFee;
+
     @com.baomidou.mybatisplus.annotation.TableField("insurance_price_1")
     private BigDecimal insurancePrice1;
 

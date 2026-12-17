@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import static com.chiyu.common.Texts.*;
 
 /**
  * 椅位（牙椅）字典。
@@ -92,7 +93,8 @@ public class ChairService {
             chair.setCreatedAt(LocalDateTime.now());
         }
         chair.setCode(code);
-        chair.setName(text(cmd.name(), "椅位名称", 32));
+        // P1-10：椅位名称必填——前端明确要求，后端此前空 body 也能建出无名称椅位。
+        chair.setName(requireText(cmd.name(), "椅位名称", 32));
         chair.setRoom(text(cmd.room(), "诊室", 32));
         chair.setStatus(status);
         chair.setSortNo(cmd.sortNo() == null ? nextSortNo() : Math.max(0, cmd.sortNo()));
@@ -165,23 +167,8 @@ public class ChairService {
                 .max().orElse(0) + 1;
     }
 
-    private static String text(String value, String label, int maxLen) {
-        String t = trimToNull(value);
-        if (t != null && t.length() > maxLen) {
-            throw new BizException(400, label + "不能超过 " + maxLen + " 字");
-        }
-        return t;
-    }
-
-    private static String trimToNull(String s) {
-        if (s == null) {
-            return null;
-        }
-        String t = s.trim();
-        return t.isEmpty() ? null : t;
-    }
-
     private static String trimToNullStatic(String s) {
         return trimToNull(s);
     }
 }
+

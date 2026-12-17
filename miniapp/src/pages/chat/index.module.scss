@@ -7,6 +7,19 @@
   background: $color-bg-page;
 }
 
+/* 深度合成合规标识：常驻顶部，审核要求「显著标识」 */
+.aiNotice {
+  padding: $spacing-sm $page-padding;
+  background: #eef6ff;
+  border-bottom: 2rpx solid #d6e6fb;
+}
+
+.aiNoticeText {
+  font-size: $font-size-xs;
+  color: #2f6fbe;
+  line-height: 1.5;
+}
+
 .transferBar {
   padding: $spacing-sm $page-padding;
   background: #fff7e6;
@@ -37,6 +50,17 @@
   flex-direction: row-reverse;
 }
 
+.msgBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 520rpx;
+}
+
+.msgBodyUser {
+  align-items: flex-end;
+}
+
 .botAvatar {
   width: 72rpx;
   height: 72rpx;
@@ -56,9 +80,19 @@
 }
 
 .bubble {
-  max-width: 520rpx;
+  max-width: 100%;
   padding: $spacing-md;
   border-radius: $radius-lg;
+}
+
+/* 每条 AI 回复下方的生成来源标识 */
+.aiTag {
+  margin-top: 6rpx;
+  padding: 2rpx 10rpx;
+  border-radius: $radius-xs;
+  background: #eef6ff;
+  font-size: 20rpx;
+  color: #2f6fbe;
 }
 
 .bubbleBot {

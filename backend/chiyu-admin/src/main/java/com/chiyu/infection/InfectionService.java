@@ -1,7 +1,6 @@
 package com.chiyu.infection;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.chiyu.auth.AuthContext;
 import com.chiyu.common.BizException;
 import com.chiyu.common.tenant.TenantContext;
 import com.chiyu.domain.DisinfectionRecord;
@@ -33,8 +32,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
+import static com.chiyu.common.Operators.currentOperator;
+import static com.chiyu.common.Texts.*;
 
 /**
  * 感控与设备：设备台账、维护、消毒灭菌、医疗废物。
@@ -428,38 +428,5 @@ public class InfectionService {
         return v;
     }
 
-    private static String requireText(String value, String label, int maxLen) {
-        String t = trimToNull(value);
-        if (t == null) {
-            throw new BizException(400, label + "不能为空");
-        }
-        if (t.length() > maxLen) {
-            throw new BizException(400, label + "不能超过 " + maxLen + " 字");
-        }
-        return t;
-    }
-
-    private static String text(String value, String label, int maxLen) {
-        String t = trimToNull(value);
-        if (t != null && t.length() > maxLen) {
-            throw new BizException(400, label + "不能超过 " + maxLen + " 字");
-        }
-        return t;
-    }
-
-    private static String trimToNull(String s) {
-        if (s == null) {
-            return null;
-        }
-        String t = s.trim();
-        return t.isEmpty() ? null : t;
-    }
-
-    private static String currentOperator() {
-        try {
-            return AuthContext.require().username();
-        } catch (RuntimeException e) {
-            return "system";
-        }
-    }
 }
+

@@ -173,7 +173,7 @@ class OpsEnhancementV41Test {
     @Test
     @DisplayName("椅位冲突：同椅同时段不能被两位医生或两位患者占用")
     void chairConflictGuard() {
-        Chair chair = chairService.save(null, new ChairCommand("C3", null, null, null, null));
+        Chair chair = chairService.save(null, new ChairCommand("C3", "三诊室 3 号椅", null, null, null));
         scheduleService.saveShift(new ShiftCommand(3001L, null, workday, "09:00", null,
                 30, "NORMAL", null, chair.getId()));
         assertThatThrownBy(() -> scheduleService.saveShift(new ShiftCommand(3002L, null, workday,

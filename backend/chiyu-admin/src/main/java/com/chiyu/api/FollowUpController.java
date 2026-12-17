@@ -39,12 +39,21 @@ public class FollowUpController {
 
     @RequiresPerm(Perm.OPS_FOLLOWUP_VIEW)
     @GetMapping
-    public R<List<FollowUpTask>> tasks(
+    public R<Map<String, Object>> tasks(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String channel,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return R.ok(service.tasks(status, channel, from, to));
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer limit) {
+        if (status != null && !status.isBlank()) {
+            String s = status.trim().toUpperCase(java.util.Locale.ROOT);
+            if (!java.util.Set.of("PENDING", "DONE", "CANCELLED", "COMPLETED").contains(s)) {
+                throw new com.chiyu.common.BizException(400,
+                        "回访任务状态不合法：" + status + "（可选 PENDING / DONE / CANCELLED）");
+            }
+        }
+        return R.ok(service.tasksPage(status, channel, from, to, page, limit));
     }
 
     @RequiresPerm(Perm.OPS_FOLLOWUP_VIEW)

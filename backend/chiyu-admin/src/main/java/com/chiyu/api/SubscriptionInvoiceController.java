@@ -53,4 +53,13 @@ public class SubscriptionInvoiceController {
     public R<InvoiceView> paid(@PathVariable Long id) {
         return R.ok(billingService.markPaid(id));
     }
+
+    @Operation(summary = "作废/红冲订阅账单", description = "未支付账单作废；已支付账单红冲留痕，已作废账单重复操作返回 400")
+    @RequiresPerm(Perm.MERCHANT_MANAGE)
+    @Audited(action = "INVOICE_VOID", targetType = "INVOICE", targetIdArg = 0)
+    @PostMapping("/{id}/void")
+    public R<InvoiceView> voidInvoice(@PathVariable Long id,
+                                      @RequestParam(required = false) String reason) {
+        return R.ok(billingService.voidInvoice(id, reason));
+    }
 }

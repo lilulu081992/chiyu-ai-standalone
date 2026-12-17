@@ -86,7 +86,7 @@ class ReportDefectFixTest {
         Map<String, Object> cmd = new HashMap<>();
         cmd.put("clinicPatientId", patientId);
         cmd.put("templateId", firstTemplateId(token));
-        cmd.put("signMethod", "ELECTRONIC");
+        cmd.put("signMethod", "PAPER");
         MvcResult result = mvc.perform(withAuth(post("/api/v1/clinic/consents/documents/sign"), token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsBytes(cmd)))

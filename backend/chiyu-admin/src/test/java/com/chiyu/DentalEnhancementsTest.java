@@ -214,9 +214,12 @@ class DentalEnhancementsTest {
         String snapshot = template.getContent();
 
         ConsentDocument doc = consentService.sign(new ConsentSignCommand(
-                template.getId(), p.getId(), null, null, "ELECTRONIC", null));
+                template.getId(), p.getId(), null, null, "ELECTRONIC", "/api/v1/clinic/attachments/1/file", null));
         assertThat(doc.getStatus()).isEqualTo("SIGNED");
-        assertThat(doc.getContent()).isEqualTo(snapshot);
+        // 正文以模板快照为准，并回填患者姓名、附签署信息
+        assertThat(doc.getContent()).contains("患者姓名：" + p.getName());
+        assertThat(doc.getContent()).contains(snapshot.split("\n")[1]);
+        assertThat(doc.getContent()).contains("签署信息");
         assertThat(doc.getSigner()).isEqualTo(p.getName());
 
         ConsentDocument voided = consentService.voidDocument(doc.getId(), "签署信息有误，重新签署");

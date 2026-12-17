@@ -79,8 +79,20 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<R<Void>> handleUnreadable(HttpMessageNotReadableException e) {
+        // R6-P1-8：严格日期校验的可读提示原样带给调用方，其它解析失败仍用通用文案
+        String detail = null;
+        Throwable cur = e;
+        while (cur != null) {
+            if (cur instanceof com.fasterxml.jackson.databind.JsonMappingException jme
+                    && jme.getOriginalMessage() != null
+                    && jme.getOriginalMessage().startsWith("日期格式应为")) {
+                detail = jme.getOriginalMessage();
+                break;
+            }
+            cur = cur.getCause();
+        }
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(R.fail(400, "请求内容格式不正确"));
+                .body(R.fail(400, detail != null ? detail : "请求内容格式不正确"));
     }
 
     /**
@@ -91,9 +103,26 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<R<Void>> handleMediaType(HttpMediaTypeNotSupportedException e) {
         String got = e.getContentType() == null ? "未指定" : e.getContentType().toString();
+        // R4-07：从异常里读接口真实支持的 Content-Type，不再硬编码 application/json。
+        // 上传/还原接口期望 multipart/form-data，旧文案让调用方反复确认 json 头仍失败。
+        String expected;
+        try {
+            var supported = e.getSupportedMediaTypes();
+            if (supported != null && !supported.isEmpty()) {
+                expected = String.join(" 或 ", supported.stream()
+                        .map(m -> m.getType() + "/" + m.getSubtype()).toList());
+            } else {
+                expected = "application/json";
+            }
+        } catch (Exception ex) {
+            expected = "application/json";
+        }
+        String advice = expected.contains("multipart")
+                ? "请在表单中选择文件后提交"
+                : "请带上请求头 Content-Type: " + expected;
         return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
                 .body(R.fail(415, "不支持的请求类型（Content-Type: " + got
-                        + "），该接口只接受 application/json，请带上请求头 Content-Type: application/json"));
+                        + "），该接口只接受 " + expected + "，" + advice));
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)

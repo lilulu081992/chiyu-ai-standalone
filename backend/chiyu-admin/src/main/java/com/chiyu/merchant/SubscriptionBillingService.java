@@ -50,14 +50,42 @@ public class SubscriptionBillingService {
         this.aiUsageService = aiUsageService;
     }
 
-    /** 生成/重算某月账单。可重复执行，已存在的账单会被更新（已支付的不动） */
+    /**
+     * 生成/重算某月账单（R6-P1-12）：
+     * <ul>
+     *   <li>账期必须为 yyyy-MM，非法 400；</li>
+     *   <li><b>按账期开始日生成</b>：不允许提前生成未来月份账单
+     *       （原来 2026-12 就能把 2027-01 的 8 张账单全部生成出来）；</li>
+     *   <li>服务期未覆盖该月的门店跳过；已支付、已作废账单不覆盖。</li>
+     * </ul>
+     */
     @Transactional
     public List<InvoiceView> generate(String month) {
-        String statMonth = month == null || month.isBlank() ? YearMonth.now().toString() : month;
-        YearMonth ym = YearMonth.parse(statMonth);
+        YearMonth ym;
+        if (month == null || month.isBlank()) {
+            ym = YearMonth.now();
+        } else {
+            try {
+                ym = YearMonth.parse(month.trim());
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new com.chiyu.common.BizException(400, "月份格式应为 YYYY-MM，例如 2026-12");
+            }
+        }
+        if (ym.isAfter(YearMonth.now())) {
+            throw new com.chiyu.common.BizException(400,
+                    "账期 " + ym + " 尚未开始，账单按账期开始日生成，不能提前出账");
+        }
+        String statMonth = ym.toString();
         for (Tenant store : tenantMapper.selectList(null)) {
             TenantSubscription sub = aiUsageService.subscriptionOf(store.getId());
             if (sub == null) {
+                continue;
+            }
+            // 服务期未覆盖该账期的门店不出账
+            if (sub.getServiceStart() != null && sub.getServiceStart().isAfter(ym.atEndOfMonth())) {
+                continue;
+            }
+            if (sub.getServiceEnd() != null && sub.getServiceEnd().isBefore(ym.atDay(1))) {
                 continue;
             }
             SubscriptionInvoice invoice = invoiceMapper.selectOne(
@@ -65,7 +93,7 @@ public class SubscriptionBillingService {
                             .eq(SubscriptionInvoice::getTenantId, store.getId())
                             .eq(SubscriptionInvoice::getInvoiceMonth, statMonth)
                             .last("LIMIT 1"));
-            if (invoice != null && "PAID".equals(invoice.getStatus())) {
+            if (invoice != null && ("PAID".equals(invoice.getStatus()) || "VOID".equals(invoice.getStatus()))) {
                 continue;
             }
             AiUsageMonthly usage = aiUsageService.monthly(store.getId(), statMonth);
@@ -125,6 +153,7 @@ public class SubscriptionBillingService {
         List<SubscriptionInvoice> rows = invoiceMapper.selectList(
                 new LambdaQueryWrapper<SubscriptionInvoice>()
                         .eq(SubscriptionInvoice::getTenantId, tenantId)
+                        .ne(SubscriptionInvoice::getStatus, "VOID")
                         .orderByDesc(SubscriptionInvoice::getInvoiceMonth)
                         .last("LIMIT 1"));
         if (rows.isEmpty()) {
@@ -143,6 +172,29 @@ public class SubscriptionBillingService {
                 store == null ? null : store.getName(),
                 i.getInvoiceMonth(), i.getMonthlyFee(), i.getAiFee(), i.getTotalAmount(),
                 i.getStatus(), statusText(i.getStatus()), text(i.getDueDate()), text(i.getPaidAt()));
+    }
+
+    /**
+     * 作废/红冲订阅账单（R6-P1-12）：未支付账单直接作废；
+     * 已支付账单按红冲处理（置 VOID 保留支付时间供追溯，需线下退款/冲抵）。
+     * 已作废账单重复操作返回 400，状态不会再被改动。
+     */
+    @Transactional
+    public InvoiceView voidInvoice(Long invoiceId, String reason) {
+        SubscriptionInvoice invoice = invoiceId == null ? null : invoiceMapper.selectById(invoiceId);
+        if (invoice == null) {
+            throw new com.chiyu.common.BizException(404, "订阅账单不存在");
+        }
+        if ("VOID".equals(invoice.getStatus())) {
+            throw new com.chiyu.common.BizException(400, "账单已作废，请勿重复操作");
+        }
+        boolean wasPaid = "PAID".equals(invoice.getStatus());
+        invoice.setStatus("VOID");
+        invoiceMapper.updateById(invoice);
+        log.info("订阅账单 {}/{} 已{}，原因：{}", invoice.getTenantId(), invoice.getInvoiceMonth(),
+                wasPaid ? "红冲" : "作废", reason == null ? "未填写" : reason);
+        return list(invoice.getInvoiceMonth()).stream()
+                .filter(v -> invoiceId.equals(v.id())).findFirst().orElse(null);
     }
 
     @Transactional

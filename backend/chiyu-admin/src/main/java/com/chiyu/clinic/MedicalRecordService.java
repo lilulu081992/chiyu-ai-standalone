@@ -181,11 +181,17 @@ public class MedicalRecordService {
         return list(clinicPatientId, status, toothCode, null);
     }
 
-    /** keyword 支持患者姓名、病历号、主诉、诊断模糊搜索 */
     public List<MedicalRecord> list(Long clinicPatientId, String status, String toothCode, String keyword) {
+        return list(clinicPatientId, status, toothCode, keyword, null);
+    }
+
+    /** keyword 支持患者姓名、病历号、主诉、诊断模糊搜索；date 按就诊日期精确过滤（R4-09） */
+    public List<MedicalRecord> list(Long clinicPatientId, String status, String toothCode, String keyword,
+                                    LocalDate visitDate) {
         LambdaQueryWrapper<MedicalRecord> w = new LambdaQueryWrapper<MedicalRecord>()
                 .eq(clinicPatientId != null, MedicalRecord::getClinicPatientId, clinicPatientId)
                 .eq(status != null && !status.isBlank(), MedicalRecord::getStatus, status)
+                .eq(visitDate != null, MedicalRecord::getVisitDate, visitDate)
                 .orderByDesc(MedicalRecord::getVisitDate)
                 .orderByDesc(MedicalRecord::getCreatedAt);
         String code = ToothCodes.normalizeOrNull(toothCode);
@@ -421,13 +427,7 @@ public class MedicalRecordService {
     }
 
     private void requirePatient(Long patientId) {
-        if (patientId == null) {
-            throw new BizException(400, "缺少患者档案");
-        }
-        ClinicPatient p = patientMapper.selectById(patientId);
-        if (p == null || (p.getDeleted() != null && p.getDeleted() == 1)) {
-            throw new BizException(404, "患者档案不存在或已在回收站");
-        }
+        ClinicSupport.requirePatient(patientMapper, patientId);
     }
 
     private MedicalRecord mustExist(Long id) {

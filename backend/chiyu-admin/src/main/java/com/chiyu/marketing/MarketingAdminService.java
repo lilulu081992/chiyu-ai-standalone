@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import static com.chiyu.common.Texts.trimToNull;
 
 /**
  * 租户侧营销活动维护。
@@ -320,16 +321,9 @@ public class MarketingAdminService {
         return campaign.getTotalStock() == null ? 0 : campaign.getTotalStock();
     }
 
-    private String trimToNull(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        return trimmed.isEmpty() ? null : trimmed;
-    }
-
     private String nextCode() {
         return "M" + UUID.randomUUID().toString().replace("-", "")
                 .substring(0, 12).toUpperCase(Locale.ROOT);
     }
 }
+

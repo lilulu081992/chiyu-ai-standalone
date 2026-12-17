@@ -20,7 +20,12 @@ export default defineConfig<'webpack5'>(async (merge, { command, mode }) => {
     // 体验版/正式版通过 .env.production 注入 TARO_APP_API_BASE，
     // 未配置时回落到本地后端，保证开发环境开箱即用
     defineConstants: {
-      API_BASE_URL: JSON.stringify(process.env.TARO_APP_API_BASE || 'http://localhost:8080')
+      API_BASE_URL: JSON.stringify(process.env.TARO_APP_API_BASE || 'http://localhost:8080'),
+      // R4-11/L-01：是否走真实接口。H5 预览包可用 TARO_APP_USE_REAL_API=true 打开，
+      // 微信小程序端由 platform.ts 强制为 true。默认 false 保留本地 mock 演示能力。
+      // esbuild 的 define 只接受字符串字面量：注入 "true"/"false"（带引号的文本），
+      // 业务代码用 USE_REAL_API === 'true' 判断。
+      USE_REAL_API: JSON.stringify(process.env.TARO_APP_USE_REAL_API === 'true' ? 'true' : 'false')
     },
     copy: {
       // tabBar 图标不会被业务代码 import，必须显式复制到产物根目录，

@@ -192,8 +192,9 @@ public class StoreMetricService {
         }
         return new ChartResult("store.monthly", v.month() + " 本月经营总览", "",
                 "table", List.of(), List.of(), rows,
-                "与门店概览同一口径：到店按就诊日期、初诊按史上首次到店、预约排除取消与改约原单、"
-                        + "实收 = 收款 - 退款（作废单不计）",
+                "与门店概览、对账报表同一口径（同一数据源 overview-metrics）：到店按就诊日期、"
+                        + "初诊按史上首次到店、预约排除取消与改约原单、实收 = 收款 - 退款（作废单不计）；"
+                        + "数据更新于 " + LocalDateTime.now().withNano(0),
                 scope.scope(), LocalDateTime.now(), List.of());
     }
 

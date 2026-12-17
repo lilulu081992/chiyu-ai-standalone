@@ -2,7 +2,6 @@ package com.chiyu.kb;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.chiyu.auth.AuthContext;
 import com.chiyu.common.BizException;
 import com.chiyu.common.tenant.TenantContext;
 import com.chiyu.domain.KbArticle;
@@ -17,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import static com.chiyu.common.Operators.currentOperator;
 
 /**
  * 本地知识库：检索 + 维护。
@@ -290,11 +290,5 @@ public class KbService {
         return article;
     }
 
-    private String currentOperator() {
-        try {
-            return AuthContext.require().username();
-        } catch (RuntimeException e) {
-            return "system";
-        }
-    }
 }
+

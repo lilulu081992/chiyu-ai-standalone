@@ -3,7 +3,9 @@ package com.chiyu.clinic;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.chiyu.common.BizException;
+import com.chiyu.common.Texts;
 import com.chiyu.common.tenant.TenantContext;
+import com.chiyu.domain.Appointment;
 import com.chiyu.domain.Bill;
 import com.chiyu.domain.ClinicPatient;
 import com.chiyu.domain.ClinicTag;
@@ -11,6 +13,7 @@ import com.chiyu.domain.ClinicVisit;
 import com.chiyu.domain.MedicalRecord;
 import com.chiyu.dto.ClinicCommands.PatientCommand;
 import com.chiyu.dto.ClinicCommands.TagCommand;
+import com.chiyu.repository.AppointmentMapper;
 import com.chiyu.repository.BillMapper;
 import com.chiyu.repository.ClinicPatientMapper;
 import com.chiyu.repository.ClinicTagMapper;
@@ -51,19 +54,25 @@ public class ClinicPatientService {
     private final BillMapper billMapper;
     private final ClinicVisitMapper visitMapper;
     private final MiniAppPatientLinkService linkService;
+    private final MembershipService membershipService;
+    private final AppointmentMapper appointmentMapper;
 
     public ClinicPatientService(ClinicPatientMapper patientMapper,
                                 ClinicTagMapper tagMapper,
                                 MedicalRecordMapper recordMapper,
                                 BillMapper billMapper,
                                 ClinicVisitMapper visitMapper,
-                                MiniAppPatientLinkService linkService) {
+                                MiniAppPatientLinkService linkService,
+                                MembershipService membershipService,
+                                AppointmentMapper appointmentMapper) {
         this.patientMapper = patientMapper;
         this.tagMapper = tagMapper;
         this.recordMapper = recordMapper;
         this.billMapper = billMapper;
         this.visitMapper = visitMapper;
         this.linkService = linkService;
+        this.membershipService = membershipService;
+        this.appointmentMapper = appointmentMapper;
     }
 
     public List<ClinicPatient> list(String keyword, String patientGroup, String tag,
@@ -84,7 +93,11 @@ public class ClinicPatientService {
     }
 
     public ClinicPatient detail(Long id) {
-        return mustExist(id, true);
+        ClinicPatient patient = mustExist(id, true);
+        // 累计实收不信任可能过期的 total_spent 快照：每次展示都按 Payment 流水回算。
+        // 只读回算，不写库——避免查看档案产生业务写入；会员等级仍由收款链路的 recalc 固化。
+        patient.setTotalSpent(membershipService.totalSpent(id));
+        return patient;
     }
 
     @Transactional
@@ -118,8 +131,10 @@ public class ClinicPatientService {
         p.setPhone(phone);
         p.setPhoneMasked(ClinicSupport.maskPhone(phone));
         p.setSex(ClinicSupport.trimToNull(cmd.sex()));
-        p.setBirthday(cmd.birthday());
-        p.setIdCardMasked(ClinicSupport.maskIdCard(cmd.idCard()));
+        // P1-6：生日不得晚于今天，身份证必须 18 位校验位合法。
+        p.setBirthday(Texts.birthday(cmd.birthday()));
+        String idCard = Texts.idCard(cmd.idCard());
+        p.setIdCardMasked(ClinicSupport.maskIdCard(idCard));
         p.setAddress(trimOr(cmd.address(), 255));
         p.setAllergyHistory(trimOr(cmd.allergyHistory(), 500));
         p.setMedicationHistory(trimOr(cmd.medicationHistory(), 500));
@@ -152,9 +167,11 @@ public class ClinicPatientService {
         p.setPhone(phone);
         p.setPhoneMasked(ClinicSupport.maskPhone(phone));
         p.setSex(ClinicSupport.trimToNull(cmd.sex()));
-        p.setBirthday(cmd.birthday());
-        if (ClinicSupport.trimToNull(cmd.idCard()) != null) {
-            p.setIdCardMasked(ClinicSupport.maskIdCard(cmd.idCard()));
+        // P1-6：更新同样校验生日与身份证，避免绕过建档校验写入非法值。
+        p.setBirthday(Texts.birthday(cmd.birthday()));
+        String idCard = Texts.idCard(cmd.idCard());
+        if (idCard != null) {
+            p.setIdCardMasked(ClinicSupport.maskIdCard(idCard));
         }
         p.setAddress(trimOr(cmd.address(), 255));
         p.setAllergyHistory(trimOr(cmd.allergyHistory(), 500));
@@ -212,12 +229,49 @@ public class ClinicPatientService {
         return target;
     }
 
+    /**
+     * 移入回收站（R6-P0-1 / P1-10）：删除前做关联校验，
+     * 存在未完成预约、在途就诊或未结清账单时拒绝并说明影响，避免删除后队列/账单成为孤儿。
+     */
     @Transactional
     public void softDelete(Long id) {
         ClinicPatient p = mustExist(id, false);
+        long activeAppointments = appointmentMapper.selectCount(
+                new LambdaQueryWrapper<Appointment>()
+                        .eq(Appointment::getPatientId, id)
+                        .in(Appointment::getStatus, "CONFIRMED", "ARRIVED"));
+        long activeVisits = visitMapper.selectCount(new LambdaQueryWrapper<ClinicVisit>()
+                .eq(ClinicVisit::getClinicPatientId, id)
+                .in(ClinicVisit::getStatus, "WAITING", "CALLED", "IN_TREATMENT", "SKIPPED"));
+        long unpaidBills = billMapper.selectList(new LambdaQueryWrapper<Bill>()
+                        .eq(Bill::getClinicPatientId, id)
+                        .ne(Bill::getStatus, "VOID"))
+                .stream()
+                .filter(b -> remaining(b).signum() > 0)
+                .count();
+        java.util.List<String> blockers = new java.util.ArrayList<>();
+        if (activeAppointments > 0) {
+            blockers.add(activeAppointments + " 个未完成的预约");
+        }
+        if (activeVisits > 0) {
+            blockers.add(activeVisits + " 条在途就诊记录");
+        }
+        if (unpaidBills > 0) {
+            blockers.add(unpaidBills + " 张未结清账单");
+        }
+        if (!blockers.isEmpty()) {
+            throw new BizException(400, "该患者存在" + String.join("、", blockers) + "，请先处理后再移入回收站");
+        }
         p.setDeleted(1);
         p.setUpdatedAt(LocalDateTime.now());
         patientMapper.updateById(p);
+    }
+
+    private static java.math.BigDecimal remaining(Bill b) {
+        java.math.BigDecimal rec = b.getReceivable() == null ? java.math.BigDecimal.ZERO : b.getReceivable();
+        java.math.BigDecimal paid = b.getPaidAmount() == null ? java.math.BigDecimal.ZERO : b.getPaidAmount();
+        java.math.BigDecimal refunded = b.getRefundedAmount() == null ? java.math.BigDecimal.ZERO : b.getRefundedAmount();
+        return rec.subtract(paid.subtract(refunded));
     }
 
     @Transactional

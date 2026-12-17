@@ -5,6 +5,8 @@ const TOKEN_KEY = 'patient_token'
 const PROFILE_KEY = 'patient_profile'
 const STORE_KEY = 'selected_store_id'
 const STAFF_KEY = 'staff_session'
+// 深度合成合规：AI 生成内容的首次告知，确认后不再重复弹窗
+const AI_NOTICE_KEY = 'ai_notice_ack_v1'
 
 export function getToken(): string {
   return Taro.getStorageSync(TOKEN_KEY) || ''
@@ -49,4 +51,12 @@ export function setStaffSession(session: StaffSession): void {
 
 export function clearStaffSession(): void {
   Taro.removeStorageSync(STAFF_KEY)
+}
+
+export function getAiNoticeAck(): boolean {
+  return Taro.getStorageSync(AI_NOTICE_KEY) === 1
+}
+
+export function setAiNoticeAck(): void {
+  Taro.setStorageSync(AI_NOTICE_KEY, 1)
 }

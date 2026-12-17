@@ -1,7 +1,6 @@
 package com.chiyu.imaging;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.chiyu.auth.AuthContext;
 import com.chiyu.clinic.AttachmentService;
 import com.chiyu.common.BizException;
 import com.chiyu.common.tenant.TenantContext;
@@ -32,6 +31,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import static com.chiyu.common.Operators.currentOperator;
+import static com.chiyu.common.Texts.*;
 
 /**
  * 影像中心。
@@ -403,14 +404,6 @@ public class ImagingService {
         return c.toLowerCase(Locale.ROOT);
     }
 
-    private static String text(String value, String label, int maxLen) {
-        String t = trimToNull(value);
-        if (t != null && t.length() > maxLen) {
-            throw new BizException(400, label + "不能超过 " + maxLen + " 字");
-        }
-        return t;
-    }
-
     private static String reportText(String value, String label) {
         String t = trimToNull(value);
         if (t != null && t.length() > MAX_REPORT_TEXT) {
@@ -419,19 +412,5 @@ public class ImagingService {
         return t;
     }
 
-    private static String trimToNull(String s) {
-        if (s == null) {
-            return null;
-        }
-        String t = s.trim();
-        return t.isEmpty() ? null : t;
-    }
-
-    private static String currentOperator() {
-        try {
-            return AuthContext.require().username();
-        } catch (RuntimeException e) {
-            return "system";
-        }
-    }
 }
+

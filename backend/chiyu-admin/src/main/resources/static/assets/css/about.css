@@ -588,3 +588,17 @@ a.cc-value:hover { color: var(--brand-2); }
   body { background: #fff; }
   .card, .stack-item, .sec-item, .contact-card, .donate-card { box-shadow: none; }
 }
+
+/* =============================================================================
+   在线体验 · 患者端小程序码
+   ============================================================================= */
+.qr-box { display: flex; justify-content: center; padding: 4px 0 8px; }
+.qr-img {
+  width: 200px;
+  height: 200px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  padding: 8px;
+}

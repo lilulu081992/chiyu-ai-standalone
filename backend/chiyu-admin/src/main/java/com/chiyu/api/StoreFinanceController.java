@@ -9,6 +9,7 @@ import com.chiyu.dto.StoreMonthlyView;
 import com.chiyu.merchant.SubscriptionBillingService;
 import com.chiyu.merchant.TenantSubscriptionService;
 import com.chiyu.metering.MeteringService;
+import com.chiyu.ops.OpsOverviewService;
 import com.chiyu.ops.StoreMonthlyService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -41,15 +42,18 @@ public class StoreFinanceController {
     private final SubscriptionBillingService billingService;
     private final MeteringService meteringService;
     private final StoreMonthlyService monthlyService;
+    private final OpsOverviewService overviewService;
 
     public StoreFinanceController(TenantSubscriptionService subscriptionService,
                                  SubscriptionBillingService billingService,
                                  MeteringService meteringService,
-                                 StoreMonthlyService monthlyService) {
+                                 StoreMonthlyService monthlyService,
+                                 OpsOverviewService overviewService) {
         this.subscriptionService = subscriptionService;
         this.billingService = billingService;
         this.meteringService = meteringService;
         this.monthlyService = monthlyService;
+        this.overviewService = overviewService;
     }
 
     @Operation(summary = "门店套餐与结算", description = "当前门店的套餐额度、当月用量账单、最近一期结算单（可能为空）")
@@ -69,5 +73,12 @@ public class StoreFinanceController {
     @GetMapping("/store-monthly")
     public R<StoreMonthlyView> monthly(@RequestParam(required = false) String month) {
         return R.ok(monthlyService.monthly(month));
+    }
+
+    @Operation(summary = "首屏经营指标统一视图", description = "本月指标 + 上月/去年同月对比 + 更新时间 + 口径说明，概览/对账/AI 同源")
+    @RequiresPerm(Perm.USAGE_VIEW)
+    @GetMapping("/overview-metrics")
+    public R<com.chiyu.dto.OverviewMetricsView> overviewMetrics(@RequestParam(required = false) String month) {
+        return R.ok(overviewService.overview(month));
     }
 }

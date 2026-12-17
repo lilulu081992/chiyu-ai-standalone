@@ -36,8 +36,9 @@ public class FinanceController {
     @RequiresPerm(Perm.OPS_FINANCE_VIEW)
     @GetMapping("/daily")
     public R<Map<String, Object>> daily(
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return R.ok(service.daily(date));
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(defaultValue = "false") boolean includeVoid) {
+        return R.ok(service.daily(date, includeVoid));
     }
 
     @RequiresPerm(Perm.OPS_FINANCE_VIEW)

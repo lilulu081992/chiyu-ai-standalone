@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import static com.chiyu.common.Texts.trimToNull;
 
 /**
  * 考勤排班（迁移自「智齿云」employees / employee_schedules / attendance）。
@@ -664,11 +665,5 @@ public class AttendanceService {
         return v;
     }
 
-    private String trimToNull(String v) {
-        if (v == null) {
-            return null;
-        }
-        String t = v.trim();
-        return t.isEmpty() ? null : t;
-    }
 }
+

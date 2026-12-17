@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import static com.chiyu.common.Texts.trimToNull;
 
 /**
  * 价目与模板（迁移自「智齿云」tech_items / tech_combos / receipt_templates / report_templates）。
@@ -145,6 +146,9 @@ public class TemplateCenterService {
         if (cmd.chargeItemType() != null) item.setChargeItemType(trimToNull(cmd.chargeItemType()));
         if (cmd.chargeLevel() != null) item.setChargeLevel(trimToNull(cmd.chargeLevel()));
         if (cmd.approvalFlag() != null) item.setApprovalFlag(trimToNull(cmd.approvalFlag()));
+        if (cmd.techFee() != null) item.setTechFee(money(cmd.techFee(), "单位技术费"));
+        if (cmd.materialFee() != null) item.setMaterialFee(money(cmd.materialFee(), "单位材料费"));
+        if (cmd.itemKind() != null) item.setItemKind(trimToNull(cmd.itemKind()));
     }
 
     private void assertCodeUnique(Long tenantId, String code, Long excludeId) {
@@ -364,7 +368,14 @@ public class TemplateCenterService {
         if (cmd.taxNo() != null) t.setTaxNo(limit(cmd.taxNo(), 32));
         if (cmd.address() != null) t.setAddress(limit(cmd.address(), 255));
         if (cmd.phone() != null) t.setPhone(limit(cmd.phone(), 32));
-        if (cmd.logoUrl() != null) t.setLogoUrl(limit(cmd.logoUrl(), 500));
+        if (cmd.logoUrl() != null) {
+            // P1-5：拒绝 localhost / 内网地址作为 logo——打印时外网不可达，会显示成破图。
+            String logo = limit(cmd.logoUrl(), 500);
+            if (logo != null && isLocalUrl(logo)) {
+                throw new BizException(400, "logo 地址不能使用 localhost 或内网地址，请上传到公网可访问的地址");
+            }
+            t.setLogoUrl(logo);
+        }
         if (cmd.sealText() != null) t.setSealText(limit(cmd.sealText(), 64));
         if (cmd.headerNote() != null) t.setHeaderNote(limit(cmd.headerNote(), 255));
         if (cmd.footerText() != null) t.setFooterText(limit(cmd.footerText(), 255));
@@ -415,11 +426,16 @@ public class TemplateCenterService {
         return v.length() > max ? v.substring(0, max) : v;
     }
 
-    private String trimToNull(String v) {
-        if (v == null) {
-            return null;
+    /** P1-5：识别 localhost / 内网 / 环回地址，避免写进打印模板导致外网破图。 */
+    private boolean isLocalUrl(String url) {
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("http://localhost") || lower.startsWith("https://localhost")
+                || lower.contains("://127.") || lower.contains("://192.168.")
+                || lower.contains("://10.") || lower.matches(".*://172\\.(1[6-9]|2\\d|3[01])\\..*")) {
+            return true;
         }
-        String t = v.trim();
-        return t.isEmpty() ? null : t;
+        return lower.startsWith("//localhost") || lower.startsWith("//127.");
     }
+
 }
+

@@ -49,6 +49,10 @@ public final class ClinicCommands {
     public record VisitStatusCommand(String status) {
     }
 
+    /** 撤销到诊（R6-P0-1）：原因必填，仅管理员可操作 */
+    public record UndoCheckInCommand(String reason) {
+    }
+
     /**
      * 病历划价项。{@code chargeItemId} 指向价目表，名称与单价以服务端价目为准，
      * 前端传的 itemName / unitPrice 仅在未引用价目（手工项）时使用。
@@ -191,14 +195,25 @@ public final class ClinicCommands {
             Integer sortNo) {
     }
 
-    /** 签署：模板正文在服务端快照，客户端不能篡改内容。 */
+    /** 签署：模板正文在服务端快照，客户端不能篡改内容；signatureUrl 存签名图片地址。 */
     public record ConsentSignCommand(
             Long templateId,
             Long clinicPatientId,
             Long visitId,
             String signer,
             String signMethod,
-            String remark) {
+            String signatureUrl,
+            String remark,
+            /** R8-E10：签署时带入文书的信息，自动回填模板里的空白 */
+            String diagnosis,
+            String teeth,
+            String doctorName) {
+
+        /** 兼容旧调用（不带入诊断 / 牙位 / 医师） */
+        public ConsentSignCommand(Long templateId, Long clinicPatientId, Long visitId, String signer,
+                                  String signMethod, String signatureUrl, String remark) {
+            this(templateId, clinicPatientId, visitId, signer, signMethod, signatureUrl, remark, null, null, null);
+        }
     }
 
     public record ConsentVoidCommand(String reason) {

@@ -2,7 +2,6 @@ package com.chiyu.points;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.chiyu.auth.AuthContext;
 import com.chiyu.common.BizException;
 import com.chiyu.common.tenant.TenantContext;
 import com.chiyu.domain.Bill;
@@ -27,6 +26,8 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import static com.chiyu.common.Operators.currentOperator;
+import static com.chiyu.common.Texts.trimToNull;
 
 /**
  * 门店积分账户：查询余额、手工增减、收费抵扣与作废返还。
@@ -433,18 +434,5 @@ public class PointsService {
         return (value == null ? BigDecimal.ZERO : value).setScale(2, RoundingMode.HALF_UP);
     }
 
-    private String trimToNull(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        return value.trim();
-    }
-
-    private String currentOperator() {
-        try {
-            return AuthContext.require().username();
-        } catch (RuntimeException e) {
-            return "system";
-        }
-    }
 }
+

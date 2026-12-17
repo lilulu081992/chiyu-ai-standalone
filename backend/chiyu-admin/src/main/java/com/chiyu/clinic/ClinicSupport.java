@@ -1,60 +1,49 @@
 package com.chiyu.clinic;
 
-import com.chiyu.auth.AuthContext;
 import com.chiyu.common.BizException;
+import com.chiyu.common.Operators;
+import com.chiyu.common.Texts;
+import com.chiyu.domain.ClinicPatient;
+import com.chiyu.repository.ClinicPatientMapper;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 
-/** 门诊模块共享的轻量校验与脱敏工具。 */
+/** 门诊模块共享的轻量校验与脱敏工具；纯文本/金额规则统一走 {@link Texts}。 */
 final class ClinicSupport {
 
     private ClinicSupport() {
     }
 
-    static String currentOperator() {
-        try {
-            return AuthContext.require().username();
-        } catch (RuntimeException e) {
-            return "system";
+    /** 患者档案必须存在且未进回收站，否则 404。 */
+    static ClinicPatient requirePatient(ClinicPatientMapper mapper, Long patientId) {
+        if (patientId == null) {
+            throw new BizException(400, "缺少患者档案");
         }
+        ClinicPatient p = mapper.selectById(patientId);
+        if (p == null || (p.getDeleted() != null && p.getDeleted() == 1)) {
+            throw new BizException(404, "患者档案不存在或已在回收站");
+        }
+        return p;
+    }
+
+    static String currentOperator() {
+        return Operators.currentOperator();
     }
 
     static String trimToNull(String s) {
-        if (s == null) {
-            return null;
-        }
-        String t = s.trim();
-        return t.isEmpty() ? null : t;
+        return Texts.trimToNull(s);
     }
 
     static String requireText(String value, String label, int maxLen) {
-        String t = trimToNull(value);
-        if (t == null) {
-            throw new BizException(400, label + "不能为空");
-        }
-        if (t.length() > maxLen) {
-            throw new BizException(400, label + "不能超过 " + maxLen + " 字");
-        }
-        return t;
+        return Texts.requireText(value, label, maxLen);
     }
 
-    /** 金额必须非负、最多两位小数，统一 HALF_UP 后返回；null 视为 0。 */
     static BigDecimal money(BigDecimal value, String label) {
-        BigDecimal v = value == null ? BigDecimal.ZERO : value;
-        if (v.signum() < 0) {
-            throw new BizException(400, label + "不能为负数");
-        }
-        return v.setScale(2, RoundingMode.HALF_UP);
+        return Texts.money(value, label);
     }
 
-    /** 严格正数金额（收款/退款）。 */
     static BigDecimal positiveMoney(BigDecimal value, String label) {
-        BigDecimal v = money(value, label);
-        if (v.signum() <= 0) {
-            throw new BizException(400, label + "必须大于 0");
-        }
-        return v;
+        return Texts.positiveMoney(value, label);
     }
 
     static String maskPhone(String phone) {

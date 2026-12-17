@@ -47,11 +47,19 @@ public class PatientService {
         this.shareService = shareService;
     }
 
+    /** H5 预览登录标识：客户端传此 code 时用固定演示 openid，不调用微信接口（R4-11/L-08） */
+    public static final String PREVIEW_CODE = "PREVIEW-H5";
+    private static final String PREVIEW_OPENID = "preview-h5-demo";
+
     public PatientViews.LoginResult login(PatientRequests.Login req) {
         if (req == null || req.code() == null || req.code().isBlank()) {
             throw new BizException(40001, "缺少微信登录凭证");
         }
-        WechatMiniProgramClient.Session session = wechat.code2session(req.code());
+        // H5 预览环境没有微信 code，用固定 openid 签发正常 PATIENT 令牌，
+        // 走完整真实接口链路（me/stores/slots/book），但身份是独立演示患者，不碰真实微信用户。
+        WechatMiniProgramClient.Session session = PREVIEW_CODE.equals(req.code().trim())
+                ? new WechatMiniProgramClient.Session(PREVIEW_OPENID, null)
+                : wechat.code2session(req.code());
 
         Patient patient = patientMapper.selectOne(new LambdaQueryWrapper<Patient>()
                 .eq(Patient::getOpenId, session.openId()));

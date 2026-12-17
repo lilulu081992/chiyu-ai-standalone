@@ -47,6 +47,7 @@ public record StoreMonthlyView(
             BigDecimal received,
             BigDecimal receivable,
             BigDecimal outstanding,
-            BigDecimal avgTicket) {
+            BigDecimal avgTicket,
+            int paidBillCount) {
     }
 }

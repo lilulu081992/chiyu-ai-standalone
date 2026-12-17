@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -59,6 +60,15 @@ public class ClinicPatient {
     private String tags;
 
     private String patientGroup;
+
+    /** 当前会员等级编码，空 = 未评级 */
+    private String memberLevel;
+
+    /** 达到当前等级的时间 */
+    private LocalDateTime memberSince;
+
+    /** 累计实收（收款 - 退款），由流水重算，不手工维护 */
+    private BigDecimal totalSpent;
 
     private String remark;
 

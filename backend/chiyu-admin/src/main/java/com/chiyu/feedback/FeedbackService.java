@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import static com.chiyu.common.Texts.trimToNull;
 
 /**
  * 使用反馈。
@@ -140,11 +141,5 @@ public class FeedbackService {
         return name == null ? user.username() : name;
     }
 
-    private String trimToNull(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        return trimmed.isEmpty() ? null : trimmed;
-    }
 }
+

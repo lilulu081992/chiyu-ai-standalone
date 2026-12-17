@@ -47,6 +47,20 @@ class H2AutoUpgradeRunnerTest {
                 + " exam_id BIGINT, tooth_code VARCHAR(8), symptom VARCHAR(200))");
         jdbc.execute("CREATE TABLE denture_order (id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL,"
                 + " order_no VARCHAR(32), status VARCHAR(16))");
+        // v42~v45 的升级脚本会给这几张表加列，所以旧结构里必须先有它们的 v40 形状
+        jdbc.execute("CREATE TABLE clinic_patient (id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL,"
+                + " name VARCHAR(64), remark VARCHAR(500), deleted TINYINT NOT NULL DEFAULT 0)");
+        jdbc.execute("CREATE TABLE clinic_visit (id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL,"
+                + " visit_date DATE, clinic_patient_id BIGINT, doctor_id BIGINT, status VARCHAR(20))");
+        jdbc.execute("CREATE TABLE bill (id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL,"
+                + " bill_no VARCHAR(32), clinic_patient_id BIGINT, record_id BIGINT, total_amount DECIMAL(10,2))");
+        jdbc.execute("CREATE TABLE bill_item (id BIGINT PRIMARY KEY, bill_id BIGINT NOT NULL,"
+                + " quantity DECIMAL(10,2), unit_price DECIMAL(10,2), amount DECIMAL(10,2))");
+        jdbc.execute("CREATE TABLE charge_item (id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL,"
+                + " name VARCHAR(128), outpatient_price DECIMAL(12,2))");
+        jdbc.execute("CREATE TABLE consent_document (id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL,"
+                + " content TEXT, signer VARCHAR(64), sign_method VARCHAR(16), signed_at DATETIME,"
+                + " status VARCHAR(16))");
         jdbc.execute("CREATE TABLE sys_permission (id BIGINT PRIMARY KEY, code VARCHAR(64), name VARCHAR(64),"
                 + " type VARCHAR(16), parent_code VARCHAR(64), path VARCHAR(64), icon VARCHAR(32),"
                 + " sort INT, status TINYINT)");
@@ -104,21 +118,47 @@ class H2AutoUpgradeRunnerTest {
         assertDoesNotThrow(() -> jdbc.update(
                 "INSERT INTO appointment (id, tenant_id, appoint_date) VALUES (4, 1001, DATE '2026-12-14')"));
 
-        // 5) 权限种子：老用户不重跑 data.sql，只能靠升级脚本补
+        // 5) v42~v51 的新列与新表（老库没有这些，升级后必须能直接 SELECT）
+        assertDoesNotThrow(() -> jdbc.queryForList(
+                "SELECT order_id FROM bill"));
+        assertDoesNotThrow(() -> jdbc.queryForList(
+                "SELECT item_kind, tech_fee, material_fee FROM bill_item"));
+        assertDoesNotThrow(() -> jdbc.queryForList(
+                "SELECT item_kind, tech_fee, material_fee FROM charge_item"));
+        assertDoesNotThrow(() -> jdbc.queryForList(
+                "SELECT queue_no, priority, called_at, called_by, skip_count FROM clinic_visit"));
+        assertDoesNotThrow(() -> jdbc.queryForList(
+                "SELECT member_level, member_since, total_spent FROM clinic_patient"));
+        assertDoesNotThrow(() -> jdbc.queryForList(
+                "SELECT signature_url, void_at FROM consent_document"));
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT id, order_no FROM treatment_order"));
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT id, order_id, seq FROM treatment_record"));
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT id, level_code FROM membership_rule"));
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT id, model_code FROM imaging_model"));
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT id, study_id FROM imaging_ai_inference"));
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT id, inference_id FROM imaging_correction"));
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT id, inference_id FROM imaging_train_sample"));
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT user_id, prefs_json FROM ui_pref"));
+        assertDoesNotThrow(() -> jdbc.queryForList("SELECT id, report_date FROM daily_report_archive"));
+
+        // 6) 权限种子：老用户不重跑 data.sql，只能靠升级脚本补
         Integer perms = jdbc.queryForObject(
                 "SELECT COUNT(1) FROM sys_permission WHERE code IN"
-                        + " ('ops:schedule:chair','ops:schedule:template','clinic:oralexam:perio')",
+                        + " ('ops:schedule:chair','ops:schedule:template','clinic:oralexam:perio',"
+                        + " 'clinic:treatment:view','clinic:triage:view','clinic:member:view',"
+                        + " 'clinic:imaging:ai:export')",
                 Integer.class);
-        assertEquals(3, perms, "三个 v41 权限点必须存在，否则新按钮点了就 403");
+        assertEquals(7, perms, "v41~v46 的权限点必须逐个补上，否则新按钮点了就 403");
         Integer granted = jdbc.queryForObject(
                 "SELECT COUNT(1) FROM sys_role_permission WHERE perm_code = 'ops:schedule:chair'",
                 Integer.class);
         assertEquals(3, granted, "三个内置角色都应默认拿到椅位管理权限");
 
-        // 6) 幂等：第二次启动不再执行（标记表只有一行，且不抛异常）
-        assertEquals(1, jdbc.queryForObject("SELECT COUNT(1) FROM schema_upgrade", Integer.class));
+        // 7) 幂等：第二次启动不再执行（标记行数不变，且不抛异常）
+        Integer markersBefore = jdbc.queryForObject("SELECT COUNT(1) FROM schema_upgrade", Integer.class);
+        assertTrue(markersBefore >= 1, "首次升级必须留下版本标记");
         assertDoesNotThrow(() -> runner.run(null));
-        assertEquals(1, jdbc.queryForObject("SELECT COUNT(1) FROM schema_upgrade", Integer.class),
+        assertEquals(markersBefore, jdbc.queryForObject("SELECT COUNT(1) FROM schema_upgrade", Integer.class),
                 "升级记录不应被重复写入");
     }
 

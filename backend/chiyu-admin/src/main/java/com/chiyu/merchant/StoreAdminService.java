@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import static com.chiyu.common.Texts.trimToNull;
+import static com.chiyu.merchant.ServiceGuard.statusText;
 
 /**
  * 平台门店管理。
@@ -141,13 +143,6 @@ public class StoreAdminService {
         return value != null && value.toLowerCase().contains(keyword);
     }
 
-    private String trimToNull(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        return value.trim();
-    }
-
     private StoreAdminView toView(Tenant store, Merchant merchant) {
         ServiceGuard.ServiceState state = serviceGuard.state(store.getId());
         return new StoreAdminView(store.getId(), store.getMerchantId(),
@@ -158,16 +153,5 @@ public class StoreAdminService {
                 store.getParking(), store.getMonthlyFee(), statusText(state), state.usable());
     }
 
-    private String statusText(ServiceGuard.ServiceState state) {
-        return switch (state.status()) {
-            case VALID -> "服务中";
-            case EXPIRING -> "即将到期（" + state.serviceEnd() + "）";
-            case EXPIRED -> "已到期（" + state.serviceEnd() + "）";
-            case DISABLED -> "已停用";
-            case AI_DISABLED -> "AI 接听未订阅";
-            case AI_QUOTA_EXCEEDED -> "AI 分钟已达封顶";
-            case AI_OVERDUE -> "账单逾期，AI 已暂停";
-            case UNKNOWN -> "未配置服务期";
-        };
-    }
 }
+

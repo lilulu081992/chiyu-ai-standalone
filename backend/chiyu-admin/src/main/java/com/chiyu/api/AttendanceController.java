@@ -4,8 +4,6 @@ import com.chiyu.attendance.AttendanceService;
 import com.chiyu.attendance.AttendanceService.AttendanceStats;
 import com.chiyu.attendance.AttendanceService.BatchResult;
 import com.chiyu.audit.Audited;
-import com.chiyu.auth.AuthContext;
-import com.chiyu.auth.AuthUser;
 import com.chiyu.auth.Perm;
 import com.chiyu.auth.RequiresPerm;
 import com.chiyu.common.R;
@@ -30,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import static com.chiyu.common.Operators.operator;
 
 /** 考勤排班：员工档案、排班表、打卡与统计。 */
 @Tag(name = "考勤排班")
@@ -41,11 +40,6 @@ public class AttendanceController {
 
     public AttendanceController(AttendanceService service) {
         this.service = service;
-    }
-
-    private String operator() {
-        AuthUser me = AuthContext.require();
-        return me.displayName() == null || me.displayName().isBlank() ? me.username() : me.displayName();
     }
 
     @RequiresPerm(Perm.ATTENDANCE_VIEW)
@@ -131,3 +125,4 @@ public class AttendanceController {
         return R.ok(service.manual(cmd, operator()));
     }
 }
+

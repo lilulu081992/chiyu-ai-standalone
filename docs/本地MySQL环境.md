@@ -75,7 +75,7 @@ Database: chiyu_ai
 ```bash
 cd chiyu-ai/backend
 export MYSQL_HOST=127.0.0.1 MYSQL_PORT=3306 MYSQL_DB=chiyu_ai MYSQL_USER=root MYSQL_PASSWORD=root
-./mvn17.sh spring-boot:run -Dspring-boot.run.profiles=mysql
+./mvn21.sh spring-boot:run -Dspring-boot.run.profiles=mysql
 ```
 
 `application-mysql.yml` 的默认值就是 `localhost:3306 / root / root / chiyu_ai`，所以本机不配环境变量也能起。

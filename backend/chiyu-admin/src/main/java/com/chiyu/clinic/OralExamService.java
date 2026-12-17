@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.chiyu.common.BizException;
 import com.chiyu.common.ToothCodes;
 import com.chiyu.common.tenant.TenantContext;
-import com.chiyu.domain.ClinicPatient;
 import com.chiyu.domain.OralExam;
 import com.chiyu.domain.OralExamFinding;
 import com.chiyu.dto.ClinicCommands.OralExamCommand;
@@ -44,15 +43,45 @@ public class OralExamService {
     private final OralExamFindingMapper findingMapper;
     private final ClinicPatientMapper patientMapper;
     private final com.chiyu.auth.PermissionRegistry permissionRegistry;
+    private final com.chiyu.ops.FollowUpService followUpService;
+    private final com.chiyu.repository.FollowUpTaskMapper followUpTaskMapper;
 
     public OralExamService(OralExamMapper examMapper,
                            OralExamFindingMapper findingMapper,
                            ClinicPatientMapper patientMapper,
-                           com.chiyu.auth.PermissionRegistry permissionRegistry) {
+                           com.chiyu.auth.PermissionRegistry permissionRegistry,
+                           com.chiyu.ops.FollowUpService followUpService,
+                           com.chiyu.repository.FollowUpTaskMapper followUpTaskMapper) {
         this.examMapper = examMapper;
         this.findingMapper = findingMapper;
         this.patientMapper = patientMapper;
         this.permissionRegistry = permissionRegistry;
+        this.followUpService = followUpService;
+        this.followUpTaskMapper = followUpTaskMapper;
+    }
+
+    /** 回访任务里的项目名，用于去重与识别来源 */
+    public static final String RECALL_PROJECT = "口腔复查";
+
+    /**
+     * R8-E9：检查里填了「下次复查」，自动生成一条回访任务（而不是只把日期存起来）。
+     * 同一患者同一天已有未完成的复查任务时不重复生成。
+     */
+    private void ensureRecallTask(Long patientId, LocalDate nextFollowup) {
+        if (patientId == null || nextFollowup == null || nextFollowup.isBefore(LocalDate.now())) {
+            return;
+        }
+        Long exists = followUpTaskMapper.selectCount(new LambdaQueryWrapper<com.chiyu.domain.FollowUpTask>()
+                .eq(com.chiyu.domain.FollowUpTask::getClinicPatientId, patientId)
+                .eq(com.chiyu.domain.FollowUpTask::getProjectName, RECALL_PROJECT)
+                .eq(com.chiyu.domain.FollowUpTask::getDueDate, nextFollowup)
+                .ne(com.chiyu.domain.FollowUpTask::getStatus, "CANCELLED"));
+        if (exists != null && exists > 0) {
+            return;
+        }
+        followUpService.create(new com.chiyu.dto.OpsCommands.FollowUpCommand(
+                patientId, RECALL_PROJECT, nextFollowup, "RECALL", null, null,
+                "口腔检查登记的复查日期，系统自动生成"));
     }
 
     /** 主记录 + 逐牙发现，前端一次请求就能渲染列表与详情。 */
@@ -129,6 +158,7 @@ public class OralExamService {
         for (OralExamFinding f : findings) {
             findingMapper.insert(f);
         }
+        ensureRecallTask(patientId, e.getNextFollowup());
         return new ExamDetail(e, withRisk(findings));
     }
 
@@ -246,13 +276,7 @@ public class OralExamService {
     }
 
     private void requirePatient(Long patientId) {
-        if (patientId == null) {
-            throw new BizException(400, "缺少患者档案");
-        }
-        ClinicPatient p = patientMapper.selectById(patientId);
-        if (p == null || (p.getDeleted() != null && p.getDeleted() == 1)) {
-            throw new BizException(404, "患者档案不存在或已在回收站");
-        }
+        ClinicSupport.requirePatient(patientMapper, patientId);
     }
 
     private OralExam mustExist(Long id) {

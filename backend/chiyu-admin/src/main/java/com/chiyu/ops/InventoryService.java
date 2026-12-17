@@ -116,6 +116,8 @@ public class InventoryService {
             throw new BizException(40401, "耗材不存在");
         }
         String batchNo = OpsSupport.requireText(cmd.batchNo(), "批号", 64);
+        // P1-9：拒绝已过期的效期入库，避免过期耗材直接进入可用库存。
+        com.chiyu.common.Texts.notPast(cmd.expiryDate(), "效期日期");
         BigDecimal quantity = OpsSupport.positiveMoney(cmd.quantity(), "入库数量");
         InventoryBatch batch = batchMapper.selectOne(new LambdaQueryWrapper<InventoryBatch>()
                 .eq(InventoryBatch::getItemId, cmd.itemId())
@@ -171,14 +173,23 @@ public class InventoryService {
             }
             BigDecimal before = nvl(batch.getQuantity());
             BigDecimal take = left.min(before);
-            batch.setQuantity(before.subtract(take));
-            batchMapper.updateById(batch);
+            if (take.signum() <= 0) {
+                continue;
+            }
+            // R4-03：原子条件扣减。WHERE quantity >= take + 行锁保证并发下不会丢失更新；
+            // 影响行数 0 说明余额已被其他事务抢先扣走，整笔失败（@Transactional 回滚前面批次）。
+            int rows = batchMapper.deduct(batch.getId(), take);
+            if (rows != 1) {
+                throw new BizException(40941, "库存余额刚发生变动，领用失败，请重试");
+            }
+            BigDecimal after = before.subtract(take);
             String remark = cmd.remark();
             if (cmd.doctorName() != null && !cmd.doctorName().isBlank()) {
                 remark = "领用医生：" + cmd.doctorName().trim()
                         + (remark == null || remark.isBlank() ? "" : "；" + remark);
             }
-            writeTxn(batch, "OUT", take, before, batch.getQuantity(), remark);
+            writeTxn(batch, "OUT", take, before, after, remark);
+            batch.setQuantity(after);
             touched.add(batch);
             left = left.subtract(take);
         }

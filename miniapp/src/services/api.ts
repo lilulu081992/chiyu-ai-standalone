@@ -18,7 +18,7 @@ import type {
   TurnResult
 } from '../types/patient'
 import { clearPatient, getProfile, getToken, setProfile, setToken } from './storage'
-import { IS_WEAPP } from '../utils/platform'
+import { IS_WEAPP, SHOULD_USE_REAL_API } from '../utils/platform'
 
 /** 由构建配置注入：开发环境默认 http://localhost:8080，体验版必须为 HTTPS 域名 */
 const BASE_URL = API_BASE_URL
@@ -65,42 +65,42 @@ async function request<T>(
 
 export const api = {
   login(payload: { code: string; nickname?: string; avatarUrl?: string; ref?: string }): Promise<LoginResult> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return mock.login(payload)
     }
     return request<LoginResult>('/api/v1/public/patient/auth/login', 'POST', payload)
   },
 
   me(): Promise<PatientProfile> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return mock.me()
     }
     return request<PatientProfile>('/api/v1/public/patient/auth/me', 'GET')
   },
 
   bindPhone(payload: { code?: string; phone?: string }): Promise<PatientProfile> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return mock.bindPhone(payload)
     }
     return request<PatientProfile>('/api/v1/public/patient/auth/bind-phone', 'POST', payload)
   },
 
   listStores(): Promise<Store[]> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return mock.listStores()
     }
     return request<Store[]>('/api/v1/public/patient/stores', 'GET')
   },
 
   storeOverview(storeId: Id): Promise<StoreOverview> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return mock.storeOverview(storeId)
     }
     return request<StoreOverview>(`/api/v1/public/patient/stores/${storeId}/overview`, 'GET')
   },
 
   slots(storeId: Id, doctorId: Id, date: string): Promise<string[]> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return mock.slots(storeId, doctorId, date)
     }
     return request<string[]>(
@@ -110,35 +110,35 @@ export const api = {
   },
 
   book(payload: BookPayload): Promise<AppointmentView> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return mock.book(payload)
     }
     return request<AppointmentView>('/api/v1/public/patient/appointments', 'POST', payload)
   },
 
   myAppointments(): Promise<AppointmentView[]> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return mock.myAppointments()
     }
     return request<AppointmentView[]>('/api/v1/public/patient/appointments', 'GET')
   },
 
   cancelAppointment(id: Id): Promise<void> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return mock.cancelAppointment(id)
     }
     return request<void>(`/api/v1/public/patient/appointments/${id}/cancel`, 'POST')
   },
 
   chatOpen(storeId: Id): Promise<TurnResult> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return mock.chatOpen(storeId)
     }
     return request<TurnResult>('/api/v1/public/patient/chat/sessions', 'POST', { storeId })
   },
 
   chatTurn(sessionId: Id, storeId: Id, text: string): Promise<TurnResult> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return mock.chatTurn(sessionId, storeId, text)
     }
     return request<TurnResult>(
@@ -149,7 +149,7 @@ export const api = {
   },
 
   activeCampaign(storeId: Id): Promise<CampaignView> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return campaignMock.active(storeId)
     }
     return request<CampaignView>(
@@ -159,7 +159,7 @@ export const api = {
   },
 
   activeCampaigns(storeId: Id): Promise<CampaignView[]> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return campaignMock.listActive(storeId)
     }
     return request<CampaignView[]>(
@@ -169,14 +169,14 @@ export const api = {
   },
 
   campaign(campaignId: Id): Promise<CampaignView> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return campaignMock.detail(campaignId)
     }
     return request<CampaignView>(`/api/v1/public/patient/campaigns/${campaignId}`, 'GET')
   },
 
   claimCampaign(campaignId: Id, payload: CampaignClaimPayload): Promise<CampaignClaim> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return campaignMock.claim(campaignId, payload)
     }
     return request<CampaignClaim>(
@@ -187,14 +187,14 @@ export const api = {
   },
 
   myCampaignClaims(): Promise<CampaignClaim[]> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return campaignMock.myClaims()
     }
     return request<CampaignClaim[]>('/api/v1/public/patient/campaigns/claims', 'GET')
   },
 
   myPoints(): Promise<StorePoints[]> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return Promise.resolve([])
     }
     return request<StorePoints[]>('/api/v1/public/patient/points', 'GET')
@@ -202,7 +202,7 @@ export const api = {
 
   /** 积分变动明细：不传 storeId 返回全部门店，按时间倒序 */
   myPointsTxns(storeId?: Id): Promise<PointsTxnView[]> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return Promise.resolve([])
     }
     const query = storeId ? `?storeId=${encodeURIComponent(String(storeId))}` : ''
@@ -211,7 +211,7 @@ export const api = {
 
   /** 创建/复用我在该门店的分享短链，并取回带推荐参数的小程序码 */
   myShareLink(storeId: Id): Promise<ShareLinkView> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return Promise.resolve(previewShareLink(storeId))
     }
     return request<ShareLinkView>(
@@ -222,7 +222,7 @@ export const api = {
 
   /** 公开解析短码：好友从小程序码 scene 或分享卡片进入时反查门店 */
   resolveShareLink(code: string): Promise<ShareLinkView> {
-    if (!IS_WEAPP) {
+    if (!SHOULD_USE_REAL_API) {
       return Promise.resolve(previewShareLink(0))
     }
     return request<ShareLinkView>(`/api/v1/public/patient/share/${encodeURIComponent(code)}`, 'GET')
@@ -269,10 +269,15 @@ export async function ensureLogin(): Promise<PatientProfile> {
     pendingRefCode = ''
     return cached
   }
-  let code = 'h5-preview-user'
+  // H5 真实模式用约定的预览码换受限演示身份；纯 mock 模式用占位码；微信端走 wx.login
+  let code: string
   if (IS_WEAPP) {
     const login = await Taro.login()
     code = login.code
+  } else if (SHOULD_USE_REAL_API) {
+    code = 'PREVIEW-H5'
+  } else {
+    code = 'h5-preview-user'
   }
   const payload: { code: string; ref?: string } = { code }
   if (pendingRefCode) {

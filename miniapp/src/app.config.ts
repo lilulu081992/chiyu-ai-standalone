@@ -6,7 +6,8 @@ export default defineAppConfig({
     'pages/store-detail/index',
     'pages/doctor-slots/index',
     'pages/booking-confirm/index',
-    'pages/chat/index',
+    // 无深度合成算法备案号，AI 问答暂不上架：页面源码保留，备案通过后放开本行即可恢复
+    // 'pages/chat/index',
     'pages/campaign/index',
     'pages/campaign-records/index',
     'pages/settings/index',

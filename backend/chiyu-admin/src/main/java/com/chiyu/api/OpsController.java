@@ -17,6 +17,7 @@ import com.chiyu.metering.MeteringService;
 import com.chiyu.notify.DailyReport;
 import com.chiyu.report.DailyReportService;
 import com.chiyu.repository.TenantMapper;
+import com.chiyu.wxmp.WxMpProperties;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -59,6 +60,7 @@ public class OpsController {
     private final ServiceGuard serviceGuard;
     private final TenantMapper tenantMapper;
     private final TransferReconciler transferReconciler;
+    private final WxMpProperties wxMpProperties;
 
     public OpsController(CallControlProvider callControl,
                          FallbackService fallbackService,
@@ -67,7 +69,8 @@ public class OpsController {
                          CatalogService catalogService,
                          ServiceGuard serviceGuard,
                          TenantMapper tenantMapper,
-                         TransferReconciler transferReconciler) {
+                         TransferReconciler transferReconciler,
+                         WxMpProperties wxMpProperties) {
         this.callControl = callControl;
         this.fallbackService = fallbackService;
         this.dailyReportService = dailyReportService;
@@ -76,6 +79,7 @@ public class OpsController {
         this.serviceGuard = serviceGuard;
         this.tenantMapper = tenantMapper;
         this.transferReconciler = transferReconciler;
+        this.wxMpProperties = wxMpProperties;
     }
 
     @Operation(summary = "健康检查", description = "检查语音依赖与熔断状态。连续 3 次失败会自动关转移，属于平台级诊断，仅平台管理员可用")
@@ -149,20 +153,45 @@ public class OpsController {
         return R.ok(dailyReportService.build(date == null ? LocalDate.now() : date));
     }
 
-    @Operation(summary = "生成并推送日报", description = "推送到门店负责人微信/短信")
+    @Operation(summary = "生成并推送日报", description = "返回真实送达状态：已送达 / 无接收人 / 窗口过期 / 未接入 / 失败；可传 text 发送编辑后的文本")
     @RequiresPerm(Perm.REPORT_VIEW)
     @PostMapping("/report/daily/push")
-    public R<String> pushDailyReport(
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        DailyReport report = dailyReportService.send(date == null ? LocalDate.now() : date);
-        return R.ok("已推送：" + report.toText());
+    public R<com.chiyu.report.DailyPushResult> pushDailyReport(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) String text,
+            @org.springframework.web.bind.annotation.RequestBody(required = false) Map<String, Object> body) {
+        // v50：返回真实回执。未接入公众号 / 无人绑定 / 窗口过期 / 发送失败时 delivered=false，
+        // 前端据此禁用按钮或展示改进行动，绝不把「写了日志」说成「已推送」。
+        LocalDate day = date;
+        String edited = text;
+        if (body != null) {
+            if (day == null && body.get("date") != null) {
+                try {
+                    day = LocalDate.parse(String.valueOf(body.get("date")).trim());
+                } catch (RuntimeException e) {
+                    throw new com.chiyu.common.BizException(400, "日期格式应为 yyyy-MM-dd");
+                }
+            }
+            if ((edited == null || edited.isBlank()) && body.get("text") != null) {
+                edited = String.valueOf(body.get("text"));
+            }
+        }
+        return R.ok(dailyReportService.sendWithResult(day == null ? LocalDate.now() : day, edited));
     }
 
-    @Operation(summary = "当月用量", description = "通话数、AI 处理数、预约数、转人工数")
+    @Operation(summary = "日报推送历史", description = "按日期查询历史留档版本（系统原文与最终发送文本）")
+    @RequiresPerm(Perm.REPORT_VIEW)
+    @GetMapping("/report/daily/history")
+    public R<List<com.chiyu.domain.DailyReportArchive>> dailyReportHistory(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return R.ok(dailyReportService.history(date));
+    }
+
+    @Operation(summary = "指定月份用量", description = "通话数、AI 处理数、预约数、转人工数；月份格式 YYYY-MM，无数据返回零值空态")
     @RequiresPerm(Perm.USAGE_VIEW)
     @GetMapping("/usage")
-    public R<UsageRecord> usage() {
-        return R.ok(meteringService.currentMonth(TenantContext.require()));
+    public R<UsageRecord> usage(@RequestParam(required = false) String month) {
+        return R.ok(meteringService.monthlyUsage(TenantContext.require(), month));
     }
 
     @Operation(summary = "月度账单", description = "固定月费 + 6% 税，用量明细随附")

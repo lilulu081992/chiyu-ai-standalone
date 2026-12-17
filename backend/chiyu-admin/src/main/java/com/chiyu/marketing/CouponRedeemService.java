@@ -2,7 +2,6 @@ package com.chiyu.marketing;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.chiyu.auth.AuthContext;
 import com.chiyu.common.BizException;
 import com.chiyu.common.tenant.TenantContext;
 import com.chiyu.domain.Bill;
@@ -25,6 +24,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import static com.chiyu.common.Operators.currentOperator;
+import static com.chiyu.common.Texts.trimToNull;
 
 /**
  * 代金券查询、占用、核销与释放。
@@ -342,13 +343,6 @@ public class CouponRedeemService {
         throw new BizException(500, "券码生成失败，请重试");
     }
 
-    private String trimToNull(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        return value.trim();
-    }
-
     private ClinicPatient requirePatient(Long clinicPatientId, Long tenantId) {
         ClinicPatient patient = clinicPatientId == null ? null : patientMapper.selectById(clinicPatientId);
         if (patient == null || !tenantId.equals(patient.getTenantId())
@@ -385,11 +379,5 @@ public class CouponRedeemService {
         return (value == null ? BigDecimal.ZERO : value).setScale(2, RoundingMode.HALF_UP);
     }
 
-    private String currentOperator() {
-        try {
-            return AuthContext.require().username();
-        } catch (RuntimeException e) {
-            return "system";
-        }
-    }
 }
+

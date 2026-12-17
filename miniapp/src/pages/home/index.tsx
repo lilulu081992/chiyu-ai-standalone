@@ -196,13 +196,6 @@ const HomePage: React.FC = () => {
     Taro.navigateTo({ url: `/pages/doctor-slots/index?storeId=${storeId}&doctorId=${doctor.id}` })
   }
 
-  const goChat = () => {
-    if (!requireStore()) {
-      return
-    }
-    Taro.navigateTo({ url: `/pages/chat/index?storeId=${storeId}` })
-  }
-
   const callStore = () => {
     const phone = overview && overview.store.publicPhone
     if (phone) {
@@ -285,13 +278,6 @@ const HomePage: React.FC = () => {
             <View className={styles.quickInfo}>
               <Text className={styles.quickTitle}>在线预约</Text>
               <Text className={styles.quickDesc}>选医生 · 选时间</Text>
-            </View>
-          </View>
-          <View className={styles.quickCardAlt} onClick={goChat}>
-            <View className={[styles.quickIconAlt, styles.quickIconChat].join(' ')} />
-            <View className={styles.quickInfo}>
-              <Text className={styles.quickTitle}>在线咨询</Text>
-              <Text className={styles.quickDesc}>价格 · 排班 · 地址</Text>
             </View>
           </View>
         </View>

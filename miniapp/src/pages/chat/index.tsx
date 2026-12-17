@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react'
 import { View, Text, ScrollView, Input } from '@tarojs/components'
 import Taro, { useLoad } from '@tarojs/taro'
 import { api, ensureLogin } from '../../services/api'
-import { getSelectedStoreId, setSelectedStoreId } from '../../services/storage'
+import { getAiNoticeAck, getSelectedStoreId, setAiNoticeAck, setSelectedStoreId } from '../../services/storage'
 import type { Id } from '../../types/patient'
 import styles from './index.module.scss'
 
@@ -14,6 +14,10 @@ interface Message {
 
 const QUICK_PROMPTS = ['种植牙多少钱', '你们在哪里', '我想预约洗牙', '转人工']
 
+// 深度合成合规：首次进入须明确告知回复由 AI 生成
+const AI_NOTICE_CONTENT =
+  '本页回复由人工智能（AI）自动生成，仅供参考，不能替代医生面诊与诊断。如需确诊或治疗，请预约到店或拨打门店电话。'
+
 const ChatPage: React.FC = () => {
   const seqRef = useRef(0)
   const [storeId, setStoreId] = useState<Id>(0)
@@ -24,9 +28,25 @@ const ChatPage: React.FC = () => {
   const [needTransfer, setNeedTransfer] = useState(false)
   const [bookedId, setBookedId] = useState<Id | null>(null)
 
+  const showAiNotice = async () => {
+    if (getAiNoticeAck()) {
+      return
+    }
+    const res = await Taro.showModal({
+      title: 'AI 生成内容说明',
+      content: AI_NOTICE_CONTENT,
+      showCancel: false,
+      confirmText: '我知道了'
+    })
+    if (res.confirm) {
+      setAiNoticeAck()
+    }
+  }
+
   useLoad(options => {
     const sid: Id = options.storeId || getSelectedStoreId()
     setStoreId(sid)
+    showAiNotice()
     open(sid)
   })
 
@@ -92,6 +112,10 @@ const ChatPage: React.FC = () => {
 
   return (
     <View className={styles.page}>
+      <View className={styles.aiNotice}>
+        <Text className={styles.aiNoticeText}>本页内容由人工智能（AI）生成，仅供参考，不作为医疗诊断依据</Text>
+      </View>
+
       {needTransfer ? (
         <View className={styles.transferBar}>
           <Text className={styles.transferText}>已为您发起转人工，请留意门店来电</Text>
@@ -110,10 +134,13 @@ const ChatPage: React.FC = () => {
                 <Text className={styles.botAvatarText}>齿</Text>
               </View>
             ) : null}
-            <View className={[styles.bubble, message.role === 'user' ? styles.bubbleUser : styles.bubbleBot].join(' ')}>
-              <Text className={[styles.bubbleText, message.role === 'user' && styles.bubbleTextUser].join(' ')}>
-                {message.text}
-              </Text>
+            <View className={[styles.msgBody, message.role === 'user' && styles.msgBodyUser].join(' ')}>
+              <View className={[styles.bubble, message.role === 'user' ? styles.bubbleUser : styles.bubbleBot].join(' ')}>
+                <Text className={[styles.bubbleText, message.role === 'user' && styles.bubbleTextUser].join(' ')}>
+                  {message.text}
+                </Text>
+              </View>
+              {message.role === 'bot' ? <Text className={styles.aiTag}>AI 生成</Text> : null}
             </View>
           </View>
         ))}
@@ -149,7 +176,7 @@ const ChatPage: React.FC = () => {
         <Input
           className={styles.input}
           value={input}
-          placeholder="输入您想咨询的问题…"
+          placeholder="向 AI 助手提问…"
           confirmType="send"
           onInput={e => setInput(e.detail.value)}
           onConfirm={() => sendText()}

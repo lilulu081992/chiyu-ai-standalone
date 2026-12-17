@@ -29,6 +29,9 @@ public class Bill {
 
     private Long recordId;
 
+    /** 来源处置单；v42 之前的历史账单为空，报表据此区分新旧口径 */
+    private Long orderId;
+
     private BigDecimal totalAmount;
 
     private BigDecimal discountAmount;

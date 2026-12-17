@@ -90,11 +90,6 @@ const MinePage: React.FC = () => {
     Taro.navigateTo({ url: '/pages/store-detail/index' })
   }
 
-  const goChat = () => {
-    const storeId = getSelectedStoreId()
-    Taro.navigateTo({ url: `/pages/chat/index?storeId=${storeId || ''}` })
-  }
-
   const goStaff = () => {
     Taro.navigateTo({ url: staff ? '/pages/staff-workbench/index' : '/pages/staff-login/index' })
   }
@@ -102,7 +97,7 @@ const MinePage: React.FC = () => {
   const about = () => {
     Taro.showModal({
       title: '关于齿语',
-      content: '齿语口腔智能服务平台\n在线预约 · AI 咨询 · 门店服务',
+      content: '齿语口腔智能服务平台\n在线预约 · 门店服务 · 就诊记录',
       showCancel: false,
       confirmText: '知道了'
     })
@@ -185,11 +180,6 @@ const MinePage: React.FC = () => {
         <View className={styles.menuItem} onClick={goStore}>
           <View className={[styles.menuIcon, styles.menuIconStore].join(' ')} />
           <Text className={styles.menuText}>门店与医生</Text>
-          <Text className={styles.menuArrow}>›</Text>
-        </View>
-        <View className={styles.menuItem} onClick={goChat}>
-          <View className={[styles.menuIcon, styles.menuIconChat].join(' ')} />
-          <Text className={styles.menuText}>在线咨询</Text>
           <Text className={styles.menuArrow}>›</Text>
         </View>
         <View className={styles.menuItem} onClick={goStaff}>

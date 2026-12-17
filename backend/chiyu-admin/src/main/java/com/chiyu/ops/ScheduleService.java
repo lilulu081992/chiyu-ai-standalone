@@ -2,13 +2,18 @@ package com.chiyu.ops;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.chiyu.auth.AuthContext;
+import com.chiyu.auth.AuthUser;
+import com.chiyu.auth.RoleCode;
 import com.chiyu.common.BizException;
+import com.chiyu.common.tenant.TenantContext;
 import com.chiyu.domain.Appointment;
 import com.chiyu.domain.AppointmentLog;
 import com.chiyu.domain.Chair;
 import com.chiyu.domain.ClinicPatient;
+import com.chiyu.domain.ClinicVisit;
 import com.chiyu.domain.Doctor;
 import com.chiyu.domain.DoctorShift;
+import com.chiyu.domain.Tenant;
 import com.chiyu.dto.OpsCommands.AppointmentCommand;
 import com.chiyu.dto.OpsCommands.AppointmentStatusCommand;
 import com.chiyu.dto.OpsCommands.RescheduleCommand;
@@ -18,8 +23,13 @@ import com.chiyu.repository.AppointmentLogMapper;
 import com.chiyu.repository.AppointmentMapper;
 import com.chiyu.repository.ChairMapper;
 import com.chiyu.repository.ClinicPatientMapper;
+import com.chiyu.repository.ClinicVisitMapper;
 import com.chiyu.repository.DoctorMapper;
 import com.chiyu.repository.DoctorShiftMapper;
+import com.chiyu.repository.TenantMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,9 +39,9 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -54,6 +64,9 @@ import java.util.stream.Collectors;
 @Service
 public class ScheduleService {
 
+    /** 与写审计日志的 {@link #log(Long, String, LocalDate, String, LocalDate, String, String)} 区分，用 LOGGER 命名 */
+    private static final Logger LOGGER = LoggerFactory.getLogger(ScheduleService.class);
+
     private static final Set<String> ACTIVE = Set.of("CONFIRMED", "ARRIVED");
     private static final Set<Integer> SLOT_MINUTES = Set.of(15, 20, 30, 60);
     /** v41 就诊类型：初诊 / 复诊 */
@@ -66,11 +79,20 @@ public class ScheduleService {
     private final ClinicPatientMapper patientMapper;
     private final ChairMapper chairMapper;
     private final ChairService chairService;
+    private final ClinicVisitMapper visitMapper;
+    private final TenantMapper tenantMapper;
+
+    /** 预约日期最多提前 6 个月（R6-P1-8：拒绝 2099 这类无意义远期单） */
+    private static final int MAX_ADVANCE_MONTHS = 6;
+    /** 预约状态枚举（含「全部」） */
+    private static final Set<String> STATUSES = Set.of(
+            "CONFIRMED", "ARRIVED", "COMPLETED", "CANCELLED", "NO_SHOW", "RESCHEDULED", "ALL");
 
     public ScheduleService(DoctorShiftMapper shiftMapper, DoctorMapper doctorMapper,
                            AppointmentMapper appointmentMapper, AppointmentLogMapper logMapper,
                            ClinicPatientMapper patientMapper, ChairMapper chairMapper,
-                           ChairService chairService) {
+                           ChairService chairService, ClinicVisitMapper visitMapper,
+                           TenantMapper tenantMapper) {
         this.shiftMapper = shiftMapper;
         this.doctorMapper = doctorMapper;
         this.appointmentMapper = appointmentMapper;
@@ -78,6 +100,8 @@ public class ScheduleService {
         this.patientMapper = patientMapper;
         this.chairMapper = chairMapper;
         this.chairService = chairService;
+        this.visitMapper = visitMapper;
+        this.tenantMapper = tenantMapper;
     }
 
     public List<DoctorShift> shifts(LocalDate from, LocalDate to, Long doctorId) {
@@ -95,6 +119,8 @@ public class ScheduleService {
         if (date == null) {
             throw new BizException(400, "出诊日期不能为空");
         }
+        // P1-7：排班不允许补录历史日期，污染号源与月度报表。
+        com.chiyu.common.Texts.notPast(date, "出诊日期");
         String start = OpsSupport.requireTime(cmd.startTime(), "开始时间");
         String end = cmd.endTime() == null ? null : OpsSupport.requireTime(cmd.endTime(), "结束时间");
         if (end != null && !LocalTime.parse(end).isAfter(LocalTime.parse(start))) {
@@ -176,20 +202,13 @@ public class ScheduleService {
     /** 日历视图：每天每医生每个号格 + 占用状态；无显式班次时回退医生的静态出诊配置。 */
     public List<Map<String, Object>> calendar(LocalDate date, Long doctorId) {
         LocalDate day = date == null ? LocalDate.now() : date;
-        List<Doctor> doctors;
-        // 有多店授权时跨门店拿全部在职医生，否则走当前租户隔离查询
-        if (AuthContext.get() != null && AuthContext.require().tenantIds().size() > 1) {
-            doctors = doctorMapper.selectActiveByTenants(
-                    new ArrayList<>(AuthContext.require().tenantIds()));
-            if (doctorId != null) {
-                doctors = doctors.stream().filter(d -> d.getId().equals(doctorId)).toList();
-            }
-        } else {
-            doctors = doctorMapper.selectList(new LambdaQueryWrapper<Doctor>()
-                    .eq(doctorId != null, Doctor::getId, doctorId)
-                    .eq(Doctor::getStatus, 1)
-                    .orderByAsc(Doctor::getId));
-        }
+        // 排班永远只看当前门店：即使商户管理员授权了多家店，也必须先用顶部门店切换器切过去。
+        // 之前多店授权时会把全部门店的在职医生混进同一张日历，D001 重号时会静默约到另一家店。
+        // doctorMapper 带租户拦截器，这里不需要也不允许手动放开 tenant_id。
+        List<Doctor> doctors = doctorMapper.selectList(new LambdaQueryWrapper<Doctor>()
+                .eq(doctorId != null, Doctor::getId, doctorId)
+                .eq(Doctor::getStatus, 1)
+                .orderByAsc(Doctor::getId));
         List<DoctorShift> shifts = shifts(day, day, null);
         Map<Long, DoctorShift> shiftByDoctor = shifts.stream()
                 .collect(Collectors.toMap(DoctorShift::getDoctorId, s -> s, (a, b) -> a));
@@ -367,23 +386,63 @@ public class ScheduleService {
         return out;
     }
 
+    /**
+     * 预约列表（R6-P1-14）：
+     * <ul>
+     *   <li>不传 status 时默认排除已取消（CANCELLED）与改约原单（RESCHEDULED），
+     *       与月度报表/今日预约同口径；{@code status=ALL} 才返回全部历史；</li>
+     *   <li>status 非法枚举直接 400 并列出可选值；</li>
+     *   <li>from&gt;to 倒置区间 400。</li>
+     * </ul>
+     */
     public List<Appointment> list(LocalDate from, LocalDate to, String status, Long doctorId) {
-        return appointmentMapper.selectList(new LambdaQueryWrapper<Appointment>()
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new BizException(400, "开始日期不能晚于结束日期（from=" + from + "，to=" + to + "）");
+        }
+        String st = OpsSupport.trimToNull(status);
+        if (st != null) {
+            st = st.toUpperCase(java.util.Locale.ROOT);
+            if (!STATUSES.contains(st)) {
+                throw new BizException(400, "预约状态不合法：" + status
+                        + "（可选 CONFIRMED / ARRIVED / COMPLETED / CANCELLED / NO_SHOW / RESCHEDULED / ALL）");
+            }
+        }
+        LambdaQueryWrapper<Appointment> q = new LambdaQueryWrapper<Appointment>()
                 .ge(from != null, Appointment::getAppointDate, from)
                 .le(to != null, Appointment::getAppointDate, to)
-                .eq(status != null && !status.isBlank(), Appointment::getStatus, status)
-                .eq(doctorId != null, Appointment::getDoctorId, doctorId)
-                .orderByAsc(Appointment::getAppointDate, Appointment::getAppointTime));
+                .eq(doctorId != null, Appointment::getDoctorId, doctorId);
+        if (st == null) {
+            q.notIn(Appointment::getStatus, List.of("CANCELLED", "RESCHEDULED"));
+        } else if (!"ALL".equals(st)) {
+            q.eq(Appointment::getStatus, st);
+        }
+        return appointmentMapper.selectList(q.orderByAsc(Appointment::getAppointDate, Appointment::getAppointTime));
     }
 
     @Transactional
     public Appointment create(AppointmentCommand cmd) {
-        Doctor doctor = requireActiveDoctor(cmd.doctorId());
+        return create(cmd, false);
+    }
+
+    /**
+     * 建单（R6-P1-8）：营业时间校验。appointTime 落在门店 businessHours 解析出的营业时段之外时，
+     * 必须显式 {@code force=true}（前端二次确认后带参）才允许建单，否则 400 并提示营业时间。
+     */
+    @Transactional
+    public Appointment create(AppointmentCommand cmd, boolean force) {
+        // 建单只允许当前门店的医生：多店商户必须先切换到医生所属门店，
+        // 否则客户会被静默记到另一家店，前台按本店排班接诊时直接漏接。
+        Doctor doctor = requireActiveDoctor(cmd.doctorId(), true);
         LocalDate date = cmd.date();
         if (date == null) {
             throw new BizException(400, "就诊日期不能为空");
         }
+        requireNotPast(date, "就诊日期");
+        if (date.isAfter(LocalDate.now().plusMonths(MAX_ADVANCE_MONTHS))) {
+            throw new BizException(400, "就诊日期最多可预约未来 " + MAX_ADVANCE_MONTHS + " 个月内");
+        }
         String time = OpsSupport.requireTime(cmd.time(), "就诊时间");
+        assertBusinessHours(time, force);
         if (cmd.phone() != null && !cmd.phone().isBlank()
                 && !cmd.phone().trim().matches("1[3-9]\\d{9}")) {
             throw new BizException(400, "手机号格式不正确，请输入 11 位大陆手机号");
@@ -394,6 +453,26 @@ public class ScheduleService {
         Long chairId = cmd.chairId();
         if (chairId != null) {
             chairService.requireActive(chairId);
+        }
+
+        // ---- R4-02：客户端幂等键优先。相同键 + 相同用户直接返回首次结果，防连点/重试重复建单 ----
+        String idempotencyKey = OpsSupport.trimToNull(cmd.idempotencyKey());
+        if (idempotencyKey != null) {
+            Appointment existed = appointmentMapper.findByIdempotencyKey(idempotencyKey);
+            if (existed != null) {
+                LOGGER.info("幂等命中，直接返回已有预约 id={} key={}", existed.getId(), idempotencyKey);
+                return existed;
+            }
+        }
+
+        // ---- R4-01：锁医生行，把同一医生的建单串行化，堵住「先查后插」的 TOCTOU 竞态 ----
+        // 锁必须在事务内、号位校验之前拿到；并发的第二个事务会阻塞在这里，
+        // 等第一个提交后再执行 verifySlotAvailable，此时已能看到刚落库的预约。
+        Doctor locked = doctorMapper.selectForUpdate(cmd.doctorId());
+        if (locked == null) {
+            throw new BizException(40401, "医生不存在");
+        }
+        if (chairId != null) {
             verifyChairAvailable(chairId, date, time, null);
         }
         verifySlotAvailable(cmd.doctorId(), date, time, null);
@@ -410,7 +489,9 @@ public class ScheduleService {
         appointment.setPatientId(matchPatientId(cmd.patientName(), cmd.phone()));
         appointment.setAppointDate(date);
         appointment.setAppointTime(time);
-        appointment.setIdempotencyKey("OPS-" + UUID.randomUUID());
+        // 客户端没传幂等键时才生成；传了就原样使用，绝不再覆盖（R4-02 根因）。
+        appointment.setIdempotencyKey(idempotencyKey != null
+                ? idempotencyKey : "OPS-" + UUID.randomUUID());
         appointment.setStatus("CONFIRMED");
         appointment.setNotified(0);
         appointment.setVisitType(visitType);
@@ -418,13 +499,30 @@ public class ScheduleService {
         appointment.setChairId(chairId);
         appointment.setCreatedAt(LocalDateTime.now());
         appointment.setUpdatedAt(LocalDateTime.now());
-        appointmentMapper.insert(appointment);
+        try {
+            appointmentMapper.insert(appointment);
+        } catch (DuplicateKeyException e) {
+            // 唯一键兜底：并发下号位或幂等键被抢先占用，转成业务码，不抛 500。
+            if (idempotencyKey != null) {
+                Appointment concurrent = appointmentMapper.findByIdempotencyKey(idempotencyKey);
+                if (concurrent != null) {
+                    LOGGER.info("并发重复提交，返回已存在预约 id={}", concurrent.getId());
+                    return concurrent;
+                }
+            }
+            throw new BizException(40913, "该时段已被预约，请换一个时间");
+        }
         log(appointment.getId(), "CREATE", null, null, date, time, cmd.remark());
         return appointment;
     }
 
     @Transactional
     public Appointment reschedule(Long id, RescheduleCommand cmd) {
+        return reschedule(id, cmd, false);
+    }
+
+    @Transactional
+    public Appointment reschedule(Long id, RescheduleCommand cmd, boolean force) {
         Appointment old = mustAppointment(id);
         if (!"CONFIRMED".equals(old.getStatus())) {
             throw new BizException(40911, "只有已确认的预约可以改约");
@@ -433,7 +531,12 @@ public class ScheduleService {
         if (date == null) {
             throw new BizException(400, "新就诊日期不能为空");
         }
+        requireNotPast(date, "新就诊日期");
+        if (date.isAfter(LocalDate.now().plusMonths(MAX_ADVANCE_MONTHS))) {
+            throw new BizException(400, "就诊日期最多可预约未来 " + MAX_ADVANCE_MONTHS + " 个月内");
+        }
         String time = OpsSupport.requireTime(cmd.time(), "新就诊时间");
+        assertBusinessHours(time, force);
         if (date.equals(old.getAppointDate()) && time.equals(old.getAppointTime())) {
             throw new BizException(400, "新时段与原时段相同");
         }
@@ -569,22 +672,130 @@ public class ScheduleService {
         return appointment;
     }
 
+    /**
+     * 预约状态流转（R6-P0-1）：
+     * <ul>
+     *   <li>原规则：CONFIRMED → ARRIVED / CANCELLED / NO_SHOW；ARRIVED → COMPLETED / NO_SHOW；</li>
+     *   <li>新增受控回退：ARRIVED → CONFIRMED（撤销到诊）或 ARRIVED → CANCELLED，
+     *       必须由门店管理员操作并填写原因；回退时同步取消该预约今日未完成的就诊记录、
+     *       释放号票并写日志留痕，避免预约与就诊/分诊队列不一致。</li>
+     * </ul>
+     */
     @Transactional
     public Appointment changeStatus(Long id, AppointmentStatusCommand cmd) {
         Appointment appointment = mustAppointment(id);
-        String target = cmd.status();
-        boolean allowed = ("CONFIRMED".equals(appointment.getStatus())
+        if (cmd == null || cmd.status() == null || cmd.status().isBlank()) {
+            throw new BizException(400, "状态不能为空");
+        }
+        String target = cmd.status().trim().toUpperCase(java.util.Locale.ROOT);
+        String current = appointment.getStatus();
+        boolean forward = ("CONFIRMED".equals(current)
                 && Set.of("ARRIVED", "CANCELLED", "NO_SHOW").contains(target))
-                || ("ARRIVED".equals(appointment.getStatus())
+                || ("ARRIVED".equals(current)
                 && Set.of("COMPLETED", "NO_SHOW").contains(target));
-        if (!allowed) {
-            throw new BizException(40912, "预约状态不允许从 " + appointment.getStatus() + " 变为 " + target);
+        boolean rollback = "ARRIVED".equals(current)
+                && Set.of("CONFIRMED", "CANCELLED").contains(target);
+        if (!forward && !rollback) {
+            throw new BizException(40912, "预约状态不允许从 " + current + " 变为 " + target);
+        }
+        if (rollback) {
+            requireAdmin();
+            String reason = OpsSupport.trimToNull(cmd.reason());
+            if (reason == null) {
+                throw new BizException(400, "已到店预约回退为 " + target + " 必须填写原因");
+            }
+            List<ClinicVisit> activeVisits = visitMapper.selectList(new LambdaQueryWrapper<ClinicVisit>()
+                    .eq(ClinicVisit::getAppointmentId, appointment.getId())
+                    .ne(ClinicVisit::getStatus, "CANCELLED"));
+            for (ClinicVisit v : activeVisits) {
+                if ("IN_TREATMENT".equals(v.getStatus()) || "DONE".equals(v.getStatus())) {
+                    throw new BizException(400, "关联就诊已开始接诊/完成，不能回退预约状态");
+                }
+                v.setStatus("CANCELLED");
+                v.setQueueNo(null);
+                v.setCalledAt(null);
+                v.setCalledBy(null);
+                v.setUpdatedAt(LocalDateTime.now());
+                // updateById 默认忽略 null 字段，号票与叫号时间需显式 set(null) 才能释放
+                visitMapper.update(null,
+                        new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ClinicVisit>()
+                                .eq(ClinicVisit::getId, v.getId())
+                                .set(ClinicVisit::getStatus, "CANCELLED")
+                                .set(ClinicVisit::getQueueNo, null)
+                                .set(ClinicVisit::getCalledAt, null)
+                                .set(ClinicVisit::getCalledBy, null)
+                                .set(ClinicVisit::getUpdatedAt, v.getUpdatedAt()));
+            }
+            appointment.setQueueNo(null);
         }
         appointment.setStatus(target);
+        if (rollback && "CANCELLED".equals(target)) {
+            appointment.setFailReason(OpsSupport.trimToNull(cmd.reason()));
+        }
         appointment.setUpdatedAt(LocalDateTime.now());
-        appointmentMapper.updateById(appointment);
-        log(id, "STATUS", appointment.getAppointDate(), appointment.getAppointTime(), null, null, cmd.reason());
+        if (rollback) {
+            appointmentMapper.update(null,
+                    new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Appointment>()
+                            .eq(Appointment::getId, appointment.getId())
+                            .set(Appointment::getStatus, target)
+                            .set(Appointment::getQueueNo, null)
+                            .set(Appointment::getFailReason,
+                                    "CANCELLED".equals(target) ? OpsSupport.trimToNull(cmd.reason()) : null)
+                            .set(Appointment::getUpdatedAt, appointment.getUpdatedAt()));
+        } else {
+            appointmentMapper.updateById(appointment);
+        }
+        log(id, rollback ? "UNDO_ARRIVAL" : "STATUS",
+                appointment.getAppointDate(), appointment.getAppointTime(), null, null, cmd.reason());
         return appointment;
+    }
+
+    private void requireAdmin() {
+        Long tenantId = TenantContext.require();
+        AuthUser user = AuthContext.get();
+        String role = user == null ? null : user.roleIn(tenantId);
+        if (!RoleCode.PLATFORM_ADMIN.equals(role) && !RoleCode.TENANT_ADMIN.equals(role)) {
+            throw new BizException(403, "仅门店管理员可以回退已到店预约的状态");
+        }
+    }
+
+    /**
+     * 营业时间校验（R6-P1-8）：从门店 businessHours 解析出所有 HH:mm-HH:mm 时段
+     * （兼容「09:00-18:00」「每天 09:00–18:00，节假日 10:00–16:00」等写法）。
+     * 无法解析出任何时段时不拦截（只做展示）；超出时段且未显式强制覆盖则 400 提示。
+     */
+    private void assertBusinessHours(String time, boolean force) {
+        if (force) {
+            return;
+        }
+        Tenant tenant = tenantMapper.selectById(TenantContext.require());
+        String text = tenant == null ? null : tenant.getBusinessHours();
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(\\d{1,2})[:：](\\d{2})\\s*[-~–—至到]\\s*(\\d{1,2})[:：](\\d{2})")
+                .matcher(text);
+        List<String> ranges = new ArrayList<>();
+        LocalTime t = LocalTime.parse(time);
+        boolean inside = false;
+        while (m.find()) {
+            try {
+                LocalTime start = LocalTime.of(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
+                LocalTime end = LocalTime.of(Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4)));
+                ranges.add(String.format("%02d:%02d-%02d:%02d",
+                        start.getHour(), start.getMinute(), end.getHour(), end.getMinute()));
+                if (!t.isBefore(start) && t.isBefore(end)) {
+                    inside = true;
+                }
+            } catch (RuntimeException ignore) {
+                // 非法时段片段忽略
+            }
+        }
+        if (!ranges.isEmpty() && !inside) {
+            throw new BizException(400, "就诊时间 " + time + " 不在门店营业时间（"
+                    + String.join("、", ranges) + "）内；确需预约请二次确认后强制覆盖");
+        }
     }
 
     public List<AppointmentLog> logs(Long appointmentId) {
@@ -657,21 +868,31 @@ public class ScheduleService {
                 .ne(excludeId != null, Appointment::getId, excludeId));
     }
 
+    /** 取在职医生；排班维护仍允许跨门店，普通建单必须传 {@code currentTenantOnly=true}。 */
+    private Doctor requireActiveDoctor(Long doctorId) {
+        return requireActiveDoctor(doctorId, false);
+    }
+
     /**
      * 取在职医生。
      * <p>
-     * 跨门店安全查找：先尝试当前租户隔离查询（最快），查不到再跨门店查并按授权过滤。
-     * 这样既保持了"单店场景"的租户安全，又解决了"多店授权"的查不到问题。
+     * 跨门店安全查找：先走当前租户隔离查询（最快），查不到且是多店授权的排班维护场景时，
+     * 再跨门店查并按授权过滤。建单/预约这类会落业务数据的操作必须锁定当前门店，
+     * 否则相同编号的医生会把预约静默写到另一家店。
      */
-    private Doctor requireActiveDoctor(Long doctorId) {
+    private Doctor requireActiveDoctor(Long doctorId, boolean currentTenantOnly) {
         if (doctorId == null) {
             throw new BizException(400, "请选择医生");
         }
         // 1. 先走正常租户隔离查询（绝大多数情况够用，且安全）
         Doctor doctor = doctorMapper.selectById(doctorId);
+        if (currentTenantOnly && doctor != null
+                && !Objects.equals(doctor.getTenantId(), OpsSupport.tenant())) {
+            doctor = null;
+        }
 
-        // 2. 查不到且当前用户有多店授权 → 跨门店查
-        if (doctor == null && AuthContext.get() != null) {
+        // 2. 查不到且当前用户有多店授权 → 仅排班维护场景才跨门店查
+        if (doctor == null && !currentTenantOnly && AuthContext.get() != null) {
             Set<Long> allowedStores = AuthContext.require().tenantIds();
             if (allowedStores.size() > 1) {
                 Doctor found = doctorMapper.selectByIdAnyTenant(doctorId);
@@ -682,12 +903,21 @@ public class ScheduleService {
         }
 
         if (doctor == null) {
-            throw new BizException(40401, "医生不存在，请先在「医生管理」里添加");
+            throw new BizException(40401, currentTenantOnly
+                    ? "医生不属于当前门店，请先切换到该医生所属门店再预约"
+                    : "医生不存在，请先在「医生管理」里添加");
         }
         if (doctor.getStatus() != null && doctor.getStatus() != 1) {
             throw new BizException(40401, "医生「" + doctor.getName() + "」已停用，请先在「医生管理」里启用");
         }
         return doctor;
+    }
+
+    /** 预约日期不允许早于今天；历史日期会污染预约数与到诊率报表。 */
+    private void requireNotPast(LocalDate date, String label) {
+        if (date.isBefore(LocalDate.now())) {
+            throw new BizException(400, label + "不能早于今天");
+        }
     }
 
     private Appointment mustAppointment(Long id) {

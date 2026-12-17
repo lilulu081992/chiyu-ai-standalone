@@ -103,6 +103,11 @@ public class FinanceService {
     public AccountTxn recharge(Long clinicPatientId, RechargeCommand cmd) {
         mustPatient(clinicPatientId);
         BigDecimal amount = OpsSupport.positiveMoney(cmd.amount(), "充值金额");
+        // 充值方式同样走白名单，预交余额本身不能再作为充值方式
+        String method = cmd.method() == null || cmd.method().isBlank() ? "OTHER" : cmd.method().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!PAYMENT_METHODS.contains(method) || "BALANCE".equals(method)) {
+            throw new BizException(400, "充值方式不合法：" + cmd.method());
+        }
         PatientAccount account = accountMapper.selectOne(new LambdaQueryWrapper<PatientAccount>()
                 .eq(PatientAccount::getClinicPatientId, clinicPatientId));
         if (account == null) {
@@ -116,7 +121,7 @@ public class FinanceService {
         account.setBalance(after);
         account.setUpdatedAt(LocalDateTime.now());
         accountMapper.updateById(account);
-        return writeTxn(account, "RECHARGE", amount, after, null, cmd.method(), cmd.remark());
+        return writeTxn(account, "RECHARGE", amount, after, null, method, cmd.remark());
     }
 
     @Transactional
@@ -145,24 +150,65 @@ public class FinanceService {
         return txn;
     }
 
+    /** 支付方式白名单（与 BillingService 同一口径，未知值归 OTHER） */
+    private static final Set<String> PAYMENT_METHODS = Set.of("WECHAT", "ALIPAY", "CASH", "CARD", "OTHER", "BALANCE",
+                    // R8-E16 医保结算：统筹基金支付与个人账户支付分列，便于月底与医保结算单核对
+                    "MEDICAID", "MEDICAID_ACCOUNT");
+
     /** 日结：收款、退款、按支付方式、欠费、预交、预约与到诊数。 */
     public Map<String, Object> daily(LocalDate date) {
+        return daily(date, false);
+    }
+
+    /**
+     * 日结（R6-P0-2 / P1-13）：
+     * <ul>
+     *   <li>{@code methods} 只统计<b>收款(IN)</b>，{@code refundMethods} 单独统计<b>退款(OUT)</b>，
+     *       不再把收/退绝对值混在同一个 map 里；</li>
+     *   <li>默认排除作废账单关联的收退流水（单列在 {@code reversedIncome/reversedRefund}）；
+     *       {@code includeVoid=true} 时把它们并入；</li>
+     *   <li>预约排除 CANCELLED / RESCHEDULED，到诊排除 CANCELLED，与门店月度同一口径。</li>
+     * </ul>
+     */
+    public Map<String, Object> daily(LocalDate date, boolean includeVoid) {
         LocalDate day = date == null ? LocalDate.now() : date;
+        Map<Long, String> billStatus = new LinkedHashMap<>();
+        for (Bill b : billMapper.selectList(new LambdaQueryWrapper<Bill>())) {
+            billStatus.put(b.getId(), b.getStatus());
+        }
         BigDecimal income = BigDecimal.ZERO;
         BigDecimal refund = BigDecimal.ZERO;
+        BigDecimal reversedIncome = BigDecimal.ZERO;
+        BigDecimal reversedRefund = BigDecimal.ZERO;
+        int unknownMethod = 0;
         Map<String, BigDecimal> methods = new LinkedHashMap<>();
+        Map<String, BigDecimal> refundMethods = new LinkedHashMap<>();
         for (Payment payment : paymentMapper.selectList(new LambdaQueryWrapper<Payment>())) {
             if (payment.getOccurredAt() == null || !day.equals(payment.getOccurredAt().toLocalDate())
                     || payment.getAmount() == null) {
                 continue;
             }
+            boolean voidBill = "VOID".equals(billStatus.get(payment.getBillId()));
+            if (voidBill && !includeVoid) {
+                if ("IN".equals(payment.getDirection())) {
+                    reversedIncome = reversedIncome.add(payment.getAmount());
+                } else if ("OUT".equals(payment.getDirection())) {
+                    reversedRefund = reversedRefund.add(payment.getAmount());
+                }
+                continue;
+            }
+            String method = normalizeMethod(payment.getMethod());
+            if (payment.getMethod() != null && !payment.getMethod().isBlank()
+                    && !PAYMENT_METHODS.contains(payment.getMethod().trim().toUpperCase(java.util.Locale.ROOT))) {
+                unknownMethod++;
+            }
             if ("IN".equals(payment.getDirection())) {
                 income = income.add(payment.getAmount());
-            } else {
+                methods.merge(method, payment.getAmount(), BigDecimal::add);
+            } else if ("OUT".equals(payment.getDirection())) {
                 refund = refund.add(payment.getAmount());
+                refundMethods.merge(method, payment.getAmount(), BigDecimal::add);
             }
-            methods.merge(payment.getMethod() == null ? "OTHER" : payment.getMethod(),
-                    payment.getAmount(), BigDecimal::add);
         }
         BigDecimal recharge = BigDecimal.ZERO;
         for (AccountTxn txn : txnMapper.selectList(new LambdaQueryWrapper<AccountTxn>())) {
@@ -171,40 +217,67 @@ public class FinanceService {
                 recharge = recharge.add(txn.getAmount());
             }
         }
-        long bills = billMapper.selectList(new LambdaQueryWrapper<Bill>())
+        long bills = billMapper.selectList(new LambdaQueryWrapper<Bill>().ne(Bill::getStatus, "VOID"))
+                .stream().filter(b -> b.getCreatedAt() != null && day.equals(b.getCreatedAt().toLocalDate())).count();
+        long voidBills = billMapper.selectList(new LambdaQueryWrapper<Bill>().eq(Bill::getStatus, "VOID"))
                 .stream().filter(b -> b.getCreatedAt() != null && day.equals(b.getCreatedAt().toLocalDate())).count();
         long appointments = appointmentMapper.selectCount(new LambdaQueryWrapper<Appointment>()
-                .eq(Appointment::getAppointDate, day));
+                .eq(Appointment::getAppointDate, day)
+                .notIn(Appointment::getStatus, List.of("CANCELLED", "RESCHEDULED")));
         long visits = visitMapper.selectCount(new LambdaQueryWrapper<ClinicVisit>()
-                .eq(ClinicVisit::getVisitDate, day));
+                .eq(ClinicVisit::getVisitDate, day)
+                .ne(ClinicVisit::getStatus, "CANCELLED"));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("date", day);
+        result.put("generatedAt", LocalDateTime.now());
+        result.put("includeVoid", includeVoid);
         result.put("income", income);
         result.put("refund", refund);
         result.put("net", income.subtract(refund));
         result.put("methods", methods);
+        result.put("refundMethods", refundMethods);
+        result.put("reversedIncome", includeVoid ? BigDecimal.ZERO : reversedIncome);
+        result.put("reversedRefund", includeVoid ? BigDecimal.ZERO : reversedRefund);
+        result.put("voidBillCount", voidBills);
+        result.put("unknownMethodCount", unknownMethod);
         result.put("recharge", recharge);
-        result.put("bills", bills);
+        result.put("bills", includeVoid ? bills + voidBills : bills);
         result.put("appointments", appointments);
         result.put("visits", visits);
         result.put("outstanding", outstandingTotal());
         return result;
     }
 
+    private static String normalizeMethod(String method) {
+        if (method == null || method.isBlank()) {
+            return "OTHER";
+        }
+        String m = method.trim().toUpperCase(java.util.Locale.ROOT);
+        return PAYMENT_METHODS.contains(m) ? m : "OTHER";
+    }
+
     /** 经营概览：医生业绩、项目结构、患者来源、复诊率，全部从业务流水聚合。 */
     public Map<String, Object> overview(LocalDate from, LocalDate to) {
         LocalDate start = from == null ? LocalDate.now().minusMonths(1) : from;
         LocalDate end = to == null ? LocalDate.now() : to;
+        if (start.isAfter(end)) {
+            throw new BizException(400, "开始日期不能晚于结束日期（from=" + start + "，to=" + end + "）");
+        }
         List<Bill> bills = billMapper.selectList(new LambdaQueryWrapper<Bill>()
                 .ge(Bill::getCreatedAt, start.atStartOfDay())
                 .le(Bill::getCreatedAt, end.plusDays(1).atStartOfDay())
                 .ne(Bill::getStatus, "VOID"));
         BigDecimal receivable = BigDecimal.ZERO;
         BigDecimal net = BigDecimal.ZERO;
+        int paidBillCount = 0;
         for (Bill bill : bills) {
             receivable = receivable.add(nvl(bill.getReceivable()));
-            net = net.add(nvl(bill.getPaidAmount()).subtract(nvl(bill.getRefundedAmount())));
+            BigDecimal billNet = nvl(bill.getPaidAmount()).subtract(nvl(bill.getRefundedAmount()));
+            net = net.add(billNet);
+            if (billNet.signum() > 0) {
+                paidBillCount++;
+            }
         }
 
         Map<String, BigDecimal> doctorPerformance = new LinkedHashMap<>();
@@ -240,18 +313,29 @@ public class FinanceService {
         }
 
         List<ClinicVisit> visits = visitMapper.selectList(new LambdaQueryWrapper<ClinicVisit>()
-                .ge(ClinicVisit::getVisitDate, start).le(ClinicVisit::getVisitDate, end));
-        long distinctPatients = visits.stream().map(ClinicVisit::getClinicPatientId).distinct().count();
-        BigDecimal revisitRate = distinctPatients == 0 ? BigDecimal.ZERO
-                : BigDecimal.valueOf(visits.size() - distinctPatients)
-                        .divide(BigDecimal.valueOf(distinctPatients), 2, RoundingMode.HALF_UP);
-        BigDecimal avgTicket = bills.isEmpty() ? BigDecimal.ZERO
-                : net.divide(BigDecimal.valueOf(bills.size()), 2, RoundingMode.HALF_UP);
+                .ge(ClinicVisit::getVisitDate, start).le(ClinicVisit::getVisitDate, end)
+                .ne(ClinicVisit::getStatus, "CANCELLED"));
+        Set<Long> periodPatients = visits.stream().map(ClinicVisit::getClinicPatientId)
+                .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
+        List<ClinicVisit> history = periodPatients.isEmpty() ? List.of() : visitMapper.selectList(
+                new LambdaQueryWrapper<ClinicVisit>()
+                        .select(ClinicVisit::getClinicPatientId, ClinicVisit::getVisitDate)
+                        .in(ClinicVisit::getClinicPatientId, periodPatients)
+                        .ne(ClinicVisit::getStatus, "CANCELLED"));
+        VisitMetrics.Statistics visitMetrics = VisitMetrics.of(visits, history, start, end);
+        BigDecimal revisitRate = BigDecimal.valueOf(
+                visitMetrics.revisitRatePercent() == null ? 0 : visitMetrics.revisitRatePercent())
+                .setScale(2, RoundingMode.HALF_UP);
+        // R6-P1-6：客单价 = 实收 ÷ 已收款账单数（净已收>0 的账单），
+        // 不再用「全部开单数」做分母，避免一张未收款新单把客单价瞬间摊薄。
+        BigDecimal avgTicket = paidBillCount == 0 ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                : net.divide(BigDecimal.valueOf(paidBillCount), 2, RoundingMode.HALF_UP);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("from", start);
         result.put("to", end);
         result.put("billCount", bills.size());
+        result.put("paidBillCount", paidBillCount);
         result.put("receivable", receivable);
         result.put("net", net);
         result.put("avgTicket", avgTicket);
@@ -260,8 +344,30 @@ public class FinanceService {
         result.put("sourceCounts", sourceCounts);
         result.put("sourceRevenue", sourceRevenue);
         result.put("visitCount", visits.size());
+        result.put("visitPatients", visitMetrics.visitPatients());
+        result.put("firstVisitPatients", visitMetrics.firstVisitPatients());
+        result.put("revisitPatients", visitMetrics.revisitPatients());
         result.put("revisitRate", revisitRate);
+        Map<String, String> caliber = new LinkedHashMap<>();
+        caliber.put("billCount", "账单数 = 期间开单且未作废的账单数");
+        caliber.put("paidBillCount", "已收款账单数 = 期间账单中净已收（已收−已退）> 0 的账单数");
+        caliber.put("net", "实收 = 账单已收 − 已退，仅未作废账单");
+        caliber.put("avgTicket", "客单价 = 实收 ÷ 已收款账单数");
+        caliber.put("revisitRate", "复诊率 = 复诊患者数 ÷ 就诊患者数 × 100%（复诊患者 = 期间到店但史上首次到店不在期间内）");
+        caliber.put("visitCount", "到诊人次 = 期间到诊记录数（排除已取消）");
+        result.put("caliber", caliber);
         return result;
+    }
+
+    /** 患者展示名（R6-P1-10）：已删除档案统一显示「已删除档案（病历号 X）」，不暴露主键 */
+    static String patientDisplay(ClinicPatient p) {
+        if (p == null) {
+            return "已删除档案";
+        }
+        if (p.getDeleted() != null && p.getDeleted() == 1) {
+            return "已删除档案（病历号 " + (p.getChartNo() == null ? "-" : p.getChartNo()) + "）";
+        }
+        return p.getName();
     }
 
     /**
@@ -278,10 +384,17 @@ public class FinanceService {
                             .eq(MedicalRecord::getDoctorId, scope.doctorId()))
                     .stream().map(MedicalRecord::getId).toList();
             allowedBillIds = recordIds.isEmpty() ? List.of() : billMapper.selectList(
-                    new LambdaQueryWrapper<Bill>().in(Bill::getRecordId, recordIds))
+                    new LambdaQueryWrapper<Bill>()
+                            .in(Bill::getRecordId, recordIds)
+                            .ne(Bill::getStatus, "VOID"))
                     .stream().map(Bill::getId).toList();
         }
         final Set<Long> billIds = allowedBillIds == null ? null : new HashSet<>(allowedBillIds);
+        // 作废单在所有报表中一致排除：账单数不计，其历史收款/退款流水也不计，
+        // 否则 AI 趋势的账单数会比门店月度多，金额也会和作废后的账单对不上。
+        final Set<Long> voidBillIds = billMapper.selectList(new LambdaQueryWrapper<Bill>()
+                        .eq(Bill::getStatus, "VOID"))
+                .stream().map(Bill::getId).collect(Collectors.toSet());
 
         BigDecimal[] income = new BigDecimal[12];
         BigDecimal[] refund = new BigDecimal[12];
@@ -296,7 +409,8 @@ public class FinanceService {
                 : (billIds.isEmpty() ? List.of() : paymentMapper.selectList(
                         new LambdaQueryWrapper<Payment>().in(Payment::getBillId, billIds)));
         for (Payment p : payments) {
-            if (p.getOccurredAt() == null || p.getOccurredAt().getYear() != year) {
+            if (p.getOccurredAt() == null || p.getOccurredAt().getYear() != year
+                    || voidBillIds.contains(p.getBillId())) {
                 continue;
             }
             int month = p.getOccurredAt().getMonthValue() - 1;
@@ -309,16 +423,20 @@ public class FinanceService {
                 refund[month] = refund[month].add(amount);
             }
         }
-        if (billIds == null || !billIds.isEmpty()) {
-            for (Bill b : billMapper.selectList(new LambdaQueryWrapper<Bill>()
-                    .ge(Bill::getCreatedAt, java.time.LocalDateTime.of(year, 1, 1, 0, 0))
-                    .lt(Bill::getCreatedAt, java.time.LocalDateTime.of(year + 1, 1, 1, 0, 0)))) {
-                if (billIds != null && !billIds.contains(b.getId())) {
-                    continue;
-                }
-                int month = b.getCreatedAt().getMonthValue() - 1;
-                billCount[month]++;
+        for (Bill b : billMapper.selectList(new LambdaQueryWrapper<Bill>()
+                .ge(Bill::getCreatedAt, LocalDateTime.of(year, 1, 1, 0, 0))
+                .lt(Bill::getCreatedAt, LocalDateTime.of(year + 1, 1, 1, 0, 0)))) {
+            if (voidBillIds.contains(b.getId())) {
+                continue;
             }
+            if (billIds != null && !billIds.contains(b.getId())) {
+                continue;
+            }
+            if (b.getCreatedAt() == null) {
+                continue;
+            }
+            int month = b.getCreatedAt().getMonthValue() - 1;
+            billCount[month]++;
         }
 
         List<String> labels = new ArrayList<>();
@@ -338,7 +456,8 @@ public class FinanceService {
         }
         String caliber = "实收 = 收款 − 退款，按 Payment 流水统计，不含预交款充值；"
                 + year + " 年 1–12 月" + (scope.isOwn() ? "，仅本人名下账单" : "，全部门店账单")
-                + "；账单数按开单月、金额按收款月，跨月收付款时两者可能错位";
+                + "；账单数按开单月且排除作废单，作废单收付款流水一并不计；"
+                + "金额按收款月，跨月收付款时两者可能错位";
         return ChartResult.of("income.monthly", year + " 年每月实收趋势", "元", "line",
                 labels, List.of(new Series("实收", netValues)), rows, caliber, scope);
     }
@@ -547,7 +666,9 @@ public class FinanceService {
         List<Map<String, Object>> rows = new ArrayList<>();
         for (int i = 0; i < labels.size(); i++) {
             BigDecimal net = monthly.series().get(0).values().get(i);
-            int bills = (Integer) monthly.rows().get(i).get("billCount");
+            // monthlyNet 的 billCount 是 long，强转 Integer 会 ClassCastException → 500。
+            Object rawBills = monthly.rows().get(i).get("billCount");
+            int bills = rawBills instanceof Number n ? n.intValue() : 0;
             BigDecimal avg = bills == 0 ? BigDecimal.ZERO.setScale(2)
                     : net.divide(BigDecimal.valueOf(bills), 2, RoundingMode.HALF_UP);
             values.add(avg);
@@ -559,58 +680,54 @@ public class FinanceService {
             rows.add(row);
         }
         String caliber = "客单价 = 当月实收 ÷ 当月账单数，实收口径同月度趋势（收款−退款）；"
-                + year + " 年 1–12 月，账单数按开单月、金额按收款月，跨月可能错位；"
+                + year + " 年 1–12 月，账单数按开单月且排除作废单、金额按收款月，跨月可能错位；"
                 + (scope.isOwn() ? "仅本人名下账单" : "全部门店账单");
         return ChartResult.of("customer.price", year + " 年客单价趋势", "元/单", "line",
                 labels, List.of(new Series("客单价", values)), rows, caliber, scope);
     }
 
     /**
-     * v24 复诊率：当年到店过的患者中，有 2 次及以上到店记录的比例（按月）。
+     * v24 复诊率：与门店概览、财务对账报表统一口径。
+     * <p>
+     * 复诊 = 本月到过店、但史上首次到店不在本月的患者；同一患者本月来两次仍只算一个复诊人数。
+     * 返回百分比（0–100），不再返回"倍数式比例"，避免对账页出现 2.5 而概览页显示 0%。
      */
     public ChartResult revisitRate(int year, QueryScope scope) {
-        List<ClinicVisit> visits = visitMapper.selectList(new LambdaQueryWrapper<ClinicVisit>()
-                .ge(ClinicVisit::getVisitDate, LocalDate.of(year, 1, 1))
-                .le(ClinicVisit::getVisitDate, LocalDate.of(year, 12, 31))
-                .eq(scope.isOwn(), ClinicVisit::getDoctorId, scope.doctorId()));
-        Map<Integer, Set<Long>> patientsByMonth = new LinkedHashMap<>();
-        Map<Integer, Map<Long, Integer>> timesByMonth = new LinkedHashMap<>();
-        for (int m = 1; m <= 12; m++) {
-            patientsByMonth.put(m, new HashSet<>());
-            timesByMonth.put(m, new LinkedHashMap<>());
-        }
-        for (ClinicVisit v : visits) {
-            if (v.getClinicPatientId() == null || v.getVisitDate() == null) {
-                continue;
-            }
-            int m = v.getVisitDate().getMonthValue();
-            patientsByMonth.get(m).add(v.getClinicPatientId());
-            timesByMonth.get(m).merge(v.getClinicPatientId(), 1, Integer::sum);
-        }
+        // 全量历史用于判断"首次到店"；取消的就诊不算到店。
+        List<ClinicVisit> history = visitMapper.selectList(new LambdaQueryWrapper<ClinicVisit>()
+                .ne(ClinicVisit::getStatus, "CANCELLED"));
+        List<ClinicVisit> scoped = history.stream()
+                .filter(v -> v.getVisitDate() != null && v.getVisitDate().getYear() == year)
+                .filter(v -> !scope.isOwn() || scope.doctorId().equals(v.getDoctorId()))
+                .toList();
+
         List<String> labels = new ArrayList<>();
         List<BigDecimal> values = new ArrayList<>();
         List<Map<String, Object>> rows = new ArrayList<>();
         for (int m = 1; m <= 12; m++) {
-            int total = patientsByMonth.get(m).size();
-            int revisit = 0;
-            for (Long pid : patientsByMonth.get(m)) {
-                if (timesByMonth.get(m).getOrDefault(pid, 0) >= 2) {
-                    revisit++;
-                }
-            }
-            BigDecimal rate = total == 0 ? BigDecimal.ZERO.setScale(2)
-                    : BigDecimal.valueOf(revisit).multiply(BigDecimal.valueOf(100))
-                            .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP);
+            final int month = m;
+            LocalDate start = LocalDate.of(year, m, 1);
+            LocalDate end = start.withDayOfMonth(start.lengthOfMonth());
+            List<ClinicVisit> monthVisits = scoped.stream()
+                    .filter(v -> v.getVisitDate().getMonthValue() == month)
+                    .toList();
+            VisitMetrics.Statistics stats = VisitMetrics.of(monthVisits, history, start, end);
+            BigDecimal rate = BigDecimal.valueOf(
+                    stats.revisitRatePercent() == null ? 0 : stats.revisitRatePercent())
+                    .setScale(2, RoundingMode.HALF_UP);
             labels.add(m + "月");
             values.add(rate);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("label", m + "月");
             row.put("value", rate);
-            row.put("patients", total);
-            row.put("revisits", revisit);
+            row.put("visits", monthVisits.size());
+            row.put("patients", stats.visitPatients());
+            row.put("firstVisits", stats.firstVisitPatients());
+            row.put("revisits", stats.revisitPatients());
             rows.add(row);
         }
-        String caliber = "复诊率 = 当月到店≥2次的患者 ÷ 当月到店患者，按就诊记录统计；"
+        String caliber = "复诊率 = 本月到店患者中「史上首次到店不在本月」的人数 ÷ 本月到店患者人数；"
+                + "与门店概览、对账报表同一口径，返回百分比（0–100）；"
                 + year + " 年 1–12 月，" + (scope.isOwn() ? "仅本人接诊患者" : "全部门店患者");
         return ChartResult.of("revisit.rate", year + " 年复诊率趋势", "%", "line",
                 labels, List.of(new Series("复诊率", values)), rows, caliber, scope);
@@ -637,7 +754,7 @@ public class FinanceService {
             }
             ClinicPatient patient = patientMapper.selectById(bill.getClinicPatientId());
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("label", patient == null ? bill.getBillNo() : patient.getName());
+            row.put("label", patientDisplay(patient));
             row.put("value", remain.setScale(2, RoundingMode.HALF_UP));
             row.put("billNo", bill.getBillNo());
             row.put("outstanding", remain.setScale(2, RoundingMode.HALF_UP));
@@ -666,7 +783,8 @@ public class FinanceService {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("billId", bill.getId());
             row.put("billNo", bill.getBillNo());
-            row.put("patientName", patient == null ? null : patient.getName());
+            row.put("patientName", patientDisplay(patient));
+            row.put("chartNo", patient == null ? null : patient.getChartNo());
             row.put("receivable", bill.getReceivable());
             row.put("paid", bill.getPaidAmount());
             row.put("outstanding", remain);

@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import static com.chiyu.merchant.ServiceGuard.statusText;
 
 /**
  * 认证与账号自助服务。
@@ -63,6 +64,16 @@ public class AuthService {
      */
     private final boolean singleSession;
 
+    /**
+     * 体验账号（官网「在线体验」入口）：配置了用户名才开放。
+     * 体验账号的密码由平台统一维护、任何人不能修改；多人同时体验互不踢下线。
+     */
+    private final String demoUsername;
+
+    public boolean isDemoAccount(String username) {
+        return demoUsername != null && !demoUsername.isBlank() && demoUsername.equals(username);
+    }
+
     public AuthService(SysUserMapper userMapper,
                        SysUserTenantMapper userTenantMapper,
                        TenantMapper tenantMapper,
@@ -71,7 +82,8 @@ public class AuthService {
                        ServiceGuard serviceGuard,
                        RoleService roleService,
                        TenantModuleService moduleService,
-                       @Value("${chiyu.auth.single-session:true}") boolean singleSession) {
+                       @Value("${chiyu.auth.single-session:true}") boolean singleSession,
+                       @Value("${chiyu.auth.demo-username:}") String demoUsername) {
         this.userMapper = userMapper;
         this.userTenantMapper = userTenantMapper;
         this.tenantMapper = tenantMapper;
@@ -81,6 +93,39 @@ public class AuthService {
         this.roleService = roleService;
         this.moduleService = moduleService;
         this.singleSession = singleSession;
+        this.demoUsername = demoUsername == null ? "" : demoUsername.trim();
+    }
+
+    /**
+     * 体验入口登录：不校验密码（官网已公开体验账号，密码由平台维护），直接给体验账号签发令牌。
+     * - 未配置体验账号时不开放；
+     * - 体验账号被停用时不可用；
+     * - 不覆盖账号的会话号，体验者之间、体验者与账号主人之间互不踢下线。
+     */
+    public LoginResponse demoLogin() {
+        if (demoUsername.isBlank()) {
+            throw new BizException(404, "体验入口未开放");
+        }
+        SysUser user = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getUsername, demoUsername));
+        if (user == null || (user.getStatus() != null && user.getStatus() == 0)) {
+            throw new BizException(400, "体验账号暂不可用，请联系客服");
+        }
+        String sessionId = user.getSessionId();
+        if (singleSession && (sessionId == null || sessionId.isBlank())) {
+            sessionId = UUID.randomUUID().toString().replace("-", "");
+            userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                    .eq(SysUser::getId, user.getId())
+                    .set(SysUser::getSessionId, sessionId)
+                    .set(SysUser::getLockedUntil, null));
+        }
+        userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getId, user.getId())
+                .set(SysUser::getLastLoginAt, LocalDateTime.now()));
+        String token = jwtService.issue(user.getId(), user.getUsername(), user.getUserType(), sessionId);
+        log.info("体验登录：{}", user.getUsername());
+        // 体验登录不强制改密：体验账号的密码不允许修改
+        return new LoginResponse(token, jwtService.ttlSeconds(), brief(user), tenantBriefs(user), false);
     }
 
     public LoginResponse login(LoginRequest req) {
@@ -136,7 +181,8 @@ public class AuthService {
         if (user == null || (user.getStatus() != null && user.getStatus() == 0)) {
             return null;
         }
-        if (singleSession && (tokenSessionId == null || tokenSessionId.isBlank()
+        // 体验账号允许多人同时在线，不参与单点登录校验
+        if (singleSession && !isDemoAccount(user.getUsername()) && (tokenSessionId == null || tokenSessionId.isBlank()
                 || !tokenSessionId.equals(user.getSessionId()))) {
             return null;
         }
@@ -169,6 +215,9 @@ public class AuthService {
         if (user == null) {
             throw new BizException(40104, "账号不存在");
         }
+        if (isDemoAccount(user.getUsername())) {
+            throw new BizException(400, "体验账号的密码由平台统一维护，不能修改");
+        }
         if (!PasswordEncoder.matches(oldPassword, user.getPasswordHash())) {
             throw new BizException(40105, "原密码不正确");
         }
@@ -189,6 +238,10 @@ public class AuthService {
     /** 退出登录：清空当前会话号，令牌立即失效 */
     public void logout() {
         AuthUser auth = AuthContext.require();
+        if (isDemoAccount(auth.username())) {
+            // 体验账号退出时不清会话号，否则会把其他正在体验的人一起踢下线
+            return;
+        }
         userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, auth.userId())
                 .set(SysUser::getSessionId, null));
@@ -259,16 +312,4 @@ public class AuthService {
         return "未知角色";
     }
 
-    private String statusText(ServiceGuard.ServiceState state) {
-        return switch (state.status()) {
-            case VALID -> "服务中";
-            case EXPIRING -> "即将到期（" + state.serviceEnd() + "）";
-            case EXPIRED -> "已到期（" + state.serviceEnd() + "）";
-            case DISABLED -> "已停用";
-            case AI_DISABLED -> "AI 接听未订阅";
-            case AI_QUOTA_EXCEEDED -> "AI 分钟已达封顶";
-            case AI_OVERDUE -> "账单逾期，AI 已暂停";
-            case UNKNOWN -> "未配置服务期";
-        };
-    }
 }

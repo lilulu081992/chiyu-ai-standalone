@@ -1,7 +1,6 @@
 package com.chiyu.denture;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.chiyu.auth.AuthContext;
 import com.chiyu.common.BizException;
 import com.chiyu.common.tenant.TenantContext;
 import com.chiyu.domain.ClinicPatient;
@@ -35,6 +34,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import static com.chiyu.common.Operators.currentOperator;
+import static com.chiyu.common.Texts.*;
 
 /**
  * 技工加工 / 义齿追踪。
@@ -734,38 +735,5 @@ public class DentureService {
         return v.setScale(2, RoundingMode.HALF_UP);
     }
 
-    private static String requireText(String value, String label, int maxLen) {
-        String t = trimToNull(value);
-        if (t == null) {
-            throw new BizException(400, label + "不能为空");
-        }
-        if (t.length() > maxLen) {
-            throw new BizException(400, label + "不能超过 " + maxLen + " 字");
-        }
-        return t;
-    }
-
-    private static String text(String value, String label, int maxLen) {
-        String t = trimToNull(value);
-        if (t != null && t.length() > maxLen) {
-            throw new BizException(400, label + "不能超过 " + maxLen + " 字");
-        }
-        return t;
-    }
-
-    private static String trimToNull(String s) {
-        if (s == null) {
-            return null;
-        }
-        String t = s.trim();
-        return t.isEmpty() ? null : t;
-    }
-
-    private static String currentOperator() {
-        try {
-            return AuthContext.require().username();
-        } catch (RuntimeException e) {
-            return "system";
-        }
-    }
 }
+

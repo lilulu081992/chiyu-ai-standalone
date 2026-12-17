@@ -64,6 +64,9 @@ public class AiUsageAdminService {
         TenantSubscription sub = aiUsageService.subscriptionOf(store.getId());
         AiUsageMonthly usage = aiUsageService.monthly(store.getId(), month);
         long includedSeconds = usage.getIncludedSeconds() == null ? 0 : usage.getIncludedSeconds();
+        // R6-P1-12：includedMinutes 统一取套餐版本的固定额度（tenant_subscription.ai_minutes_included），
+        // 不再使用首月按天折算后的秒数换算，避免同一套餐出现 500/388/371 三种值；
+        // 首月折算只参与超量计算（overageSeconds）。
         long usedSeconds = usage.getBillableSeconds() == null ? 0 : usage.getBillableSeconds();
         long inboundSeconds = usage.getInboundSeconds() == null ? 0 : usage.getInboundSeconds();
         long outboundSeconds = usage.getOutboundSeconds() == null ? 0 : usage.getOutboundSeconds();
@@ -78,7 +81,7 @@ public class AiUsageAdminService {
                 sub == null ? null : sub.getSkuCode(),
                 sub == null ? "未订阅" : com.chiyu.module.ModuleCatalog.skuName(sub.getSkuCode()),
                 month,
-                minutes(includedSeconds),
+                sub == null || sub.getAiMinutesIncluded() == null ? 0 : sub.getAiMinutesIncluded(),
                 minutes(inboundSeconds),
                 minutes(outboundSeconds),
                 minutes(usedSeconds),

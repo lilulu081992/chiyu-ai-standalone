@@ -17,8 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -209,15 +207,22 @@ public class ConsentService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        // R8-E10：电子签必须有手写签名图或签署凭证，不能只是一个「电子签」标记
+        if ("ELECTRONIC".equals(signMethod) && ClinicSupport.trimToNull(cmd.signatureUrl()) == null) {
+            throw new BizException(400, "电子签署必须提供患者手写签名（签名板）或签名凭证");
+        }
         ConsentDocument doc = new ConsentDocument();
         doc.setTenantId(TenantContext.require());
         doc.setClinicPatientId(cmd.clinicPatientId());
         doc.setVisitId(cmd.visitId());
         doc.setTemplateId(template.getId());
         doc.setTemplateName(template.getName());
-        doc.setContent(template.getContent());
+        // R8-E10：签署时把患者姓名、诊断、牙位、日期、医师回填进文书，并附签署信息
+        doc.setContent(fillConsentBlanks(template.getContent(), patient.getName(),
+                cmd.diagnosis(), cmd.teeth(), cmd.doctorName(), signMethod, now));
         doc.setSigner(ClinicSupport.requireText(signer, "签署人", 64));
         doc.setSignMethod(signMethod);
+        doc.setSignatureUrl(checkSignatureUrl(cmd.signatureUrl()));
         doc.setSignedAt(now);
         doc.setStatus("SIGNED");
         doc.setRemark(ClinicSupport.trimToNull(cmd.remark()));
@@ -237,9 +242,63 @@ public class ConsentService {
         String text = ClinicSupport.requireText(reason, "作废原因", 200);
         doc.setStatus("VOID");
         doc.setVoidReason(text);
-        doc.setUpdatedAt(LocalDateTime.now());
+        doc.setVoidAt(LocalDateTime.now());
+        doc.setUpdatedAt(doc.getVoidAt());
         documentMapper.updateById(doc);
         return doc;
+    }
+
+    /**
+     * R8-E10：把模板里的「患者姓名：____」这类空白按签署信息回填。
+     * 没有提供内容的空白保持原样（如「麻醉方式：局部麻醉 / 其他 ____」由医生视情况填写）。
+     */
+    static String fillConsentBlanks(String content, String patientName, String diagnosis, String teeth,
+                                    String doctorName, String signMethod, LocalDateTime signedAt) {
+        if (content == null) {
+            return null;
+        }
+        String text = content;
+        text = replaceBlank(text, "患者姓名", patientName);
+        text = replaceBlank(text, "诊断", diagnosis);
+        if (teeth != null && !teeth.isBlank()) {
+            text = replaceBlank(text, "拟拔除牙位", teeth);
+            text = replaceBlank(text, "缺牙牙位", teeth);
+            text = replaceBlank(text, "患牙", teeth);
+        }
+        text = replaceBlank(text, "日期", signedAt.toLocalDate().toString());
+        text = replaceBlank(text, "医师签名", doctorName);
+        text = text + "\n\n—— 签署信息 ——\n"
+                + "签署方式：" + ("ELECTRONIC".equals(signMethod) ? "电子签署（含患者手写签名）" : "纸质签署")
+                + "\n签署医师：" + (doctorName == null || doctorName.isBlank() ? "—" : doctorName)
+                + "\n签署时间：" + signedAt.withNano(0)
+                + "\n病历号对应患者：" + (patientName == null ? "—" : patientName);
+        return text;
+    }
+
+    private static String replaceBlank(String text, String label, String value) {
+        if (value == null || value.isBlank()) {
+            return text;
+        }
+        return text.replaceAll("(" + java.util.regex.Pattern.quote(label) + "\\s*[:：][ \\t　]*)_{2,}",
+                "$1" + java.util.regex.Matcher.quoteReplacement(value.trim()));
+    }
+
+    /**
+     * 签名图只接受 http(s) 地址或站内相对路径，长度上限 500。
+     * 不接受 data:base64——正文快照已经保证可追溯，签名图塞进字段会把库撑爆。
+     */
+    private String checkSignatureUrl(String raw) {
+        String url = ClinicSupport.trimToNull(raw);
+        if (url == null) {
+            return null;
+        }
+        if (url.length() > 500) {
+            throw new BizException(400, "签名图片地址不能超过 500 字");
+        }
+        if (!(url.startsWith("http://") || url.startsWith("https://") || url.startsWith("/"))) {
+            throw new BizException(400, "签名图片地址必须是 http(s) 链接或站内路径");
+        }
+        return url;
     }
 
     private ConsentTemplate mustTemplate(Long id) {

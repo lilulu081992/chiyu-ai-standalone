@@ -49,7 +49,8 @@ class TemplateCenterTest {
     private ChargeItem item(String code, String name, String insurance, String price) {
         return service.createChargeItem(new ChargeItemCommand(code, name, "修复", "技术", null,
                 insurance, "牙", new BigDecimal(price), new BigDecimal("80"), BigDecimal.ZERO,
-                BigDecimal.ZERO, new BigDecimal("300"), null, null, null, null, null, null, null, true));
+                BigDecimal.ZERO, new BigDecimal("300"), null, null, null, null, null, null, null, true,
+                null, null, null));
     }
 
     @Test
@@ -63,13 +64,13 @@ class TemplateCenterTest {
         ChargeItem first = service.chargeItems("树脂", null, null, true).get(0);
         service.updateChargeItem(first.getId(), new ChargeItemCommand(null, null, null, null,
                 null, "乙类", null, new BigDecimal("260"), null, null, null, null,
-                null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null));
         ChargeItem updated = service.chargeItems("树脂", null, "乙类", true).get(0);
         assertThat(updated.getOutpatientPrice()).isEqualByComparingTo("260.00");
 
         service.updateChargeItem(first.getId(), new ChargeItemCommand(null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, false));
+                null, null, null, false, null, null, null));
         assertThat(service.chargeItems("树脂", null, null, true)).isEmpty();
         assertThat(service.chargeItems("树脂", null, null, false)).hasSize(1);
     }

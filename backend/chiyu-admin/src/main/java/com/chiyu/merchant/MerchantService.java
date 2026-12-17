@@ -37,6 +37,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import static com.chiyu.common.Texts.trimToNull;
+import static com.chiyu.merchant.ServiceGuard.statusText;
 
 /**
  * 商户开通与合同维护（运营视角）。
@@ -366,25 +368,9 @@ public class MerchantService {
                 t.getMonthlyFee(), statusText(state), state.usable());
     }
 
-    private String statusText(ServiceGuard.ServiceState state) {
-        return switch (state.status()) {
-            case VALID -> "服务中";
-            case EXPIRING -> "即将到期（" + state.serviceEnd() + "）";
-            case EXPIRED -> "已到期（" + state.serviceEnd() + "）";
-            case DISABLED -> "已停用";
-            case AI_DISABLED -> "AI 接听未订阅";
-            case AI_QUOTA_EXCEEDED -> "AI 分钟已达封顶";
-            case AI_OVERDUE -> "账单逾期，AI 已暂停";
-            case UNKNOWN -> "未配置服务期";
-        };
-    }
 
     private String blankTo(String value, String fallback) {
         return value == null || value.isBlank() ? fallback : value.trim();
-    }
-
-    private String trimToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
     }
 
     /** 供控制器取门店 ID 列表做校验用 */
@@ -392,3 +378,4 @@ public class MerchantService {
         return new ArrayList<>(storesOf(merchantId).stream().map(Tenant::getId).toList());
     }
 }
+

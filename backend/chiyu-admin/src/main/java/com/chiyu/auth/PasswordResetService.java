@@ -77,11 +77,16 @@ public class PasswordResetService {
     /** key = 客户端 IP，按小时计数 */
     private final Map<String, HourWindow> ipWindows = new ConcurrentHashMap<>();
 
-    public PasswordResetService(SysUserMapper userMapper, SmsService smsService, SmsProperties props) {
+    public PasswordResetService(SysUserMapper userMapper, SmsService smsService, SmsProperties props,
+                                @org.springframework.beans.factory.annotation.Value("${chiyu.auth.demo-username:}")
+                                String demoUsername) {
         this.userMapper = userMapper;
         this.smsService = smsService;
         this.props = props;
+        this.demoUsername = demoUsername == null ? "" : demoUsername.trim();
     }
+
+    private final String demoUsername;
 
     /**
      * 第一步：给账号绑定的手机号发验证码。
@@ -204,6 +209,10 @@ public class PasswordResetService {
         if (user == null || (user.getStatus() != null && user.getStatus() == 0)) {
             tickets.remove(ticket);
             throw new BizException(ACCOUNT_ABNORMAL, "账号状态异常，请联系管理员");
+        }
+        if (demoUsername.equals(user.getUsername()) && !demoUsername.isEmpty()) {
+            tickets.remove(ticket);
+            throw new BizException(400, "体验账号的密码由平台统一维护，不能修改");
         }
 
         userMapper.update(null, new LambdaUpdateWrapper<SysUser>()

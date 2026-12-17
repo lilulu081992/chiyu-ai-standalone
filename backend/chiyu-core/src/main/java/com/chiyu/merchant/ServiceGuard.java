@@ -96,6 +96,20 @@ public class ServiceGuard {
         }
     }
 
+    /** 服务状态的展示文案，后台/运营端统一口径。 */
+    public static String statusText(ServiceState state) {
+        return switch (state.status()) {
+            case VALID -> "服务中";
+            case EXPIRING -> "即将到期（" + state.serviceEnd() + "）";
+            case EXPIRED -> "已到期（" + state.serviceEnd() + "）";
+            case DISABLED -> "已停用";
+            case AI_DISABLED -> "AI 接听未订阅";
+            case AI_QUOTA_EXCEEDED -> "AI 分钟已达封顶";
+            case AI_OVERDUE -> "账单逾期，AI 已暂停";
+            case UNKNOWN -> "未配置服务期";
+        };
+    }
+
     public ServiceState state(Long tenantId) {
         return computeState(tenantId, true);
     }

@@ -63,6 +63,8 @@ chiyu:
     # 生产必须 true。本地可关：local 用 H2 内存库，重启会重灌 data.sql 导致会话号丢失，
     # 令牌会被误判为过期，表现为"刷新页面就跳登录页"
     single-session: ${CHIYU_AUTH_SINGLE_SESSION:true}
+    # 体验账号（官网「在线体验」入口）：配置用户名后开放免密体验登录；留空则体验入口关闭
+    demo-username: ${CHIYU_AUTH_DEMO_USERNAME:}
     # 开发直通：允许只带 X-Tenant-Id 不登录。仅 local profile 打开，生产必须 false
     dev-header-fallback: false
 
@@ -153,6 +155,15 @@ chiyu:
       # 加密门店 API Key 的主密钥（任意字符串，SHA-256 派生 AES-256 密钥）。
       # 必须设置，否则保存接口拒绝入库，绝不允许降级成明文存储。
       key-secret: ${CHIYU_LLM_KEY_SECRET:}
+
+  # 影像 AI 边车（v46）：Python + ONNX 独立部署，内网 HTTP 调用。
+  # base-url 留空表示未接入：推理直接返回 UNAVAILABLE，人工阅片与报告不受影响。
+  imaging:
+    ai:
+      base-url: ${CHIYU_IMAGING_AI_BASE_URL:}
+      timeout-ms: ${CHIYU_IMAGING_AI_TIMEOUT_MS:15000}
+      # 单张影像送入边车的上限（base64 前的原始字节），默认 8MB
+      max-image-bytes: ${CHIYU_IMAGING_AI_MAX_IMAGE_BYTES:8388608}
 
   # 音频接入：语音网关通过 WebSocket 把通话音频推进来（仅管理端装配）
   media:
@@ -254,6 +265,7 @@ chiyu:
     # 令牌会被判成"登录过期"把人踢回登录页；本地不需要真单点，重启不踢人更重要。
     # mysql 生产 profile 不覆盖，仍取默认 true
     single-session: false
+    demo-username: ${CHIYU_AUTH_DEMO_USERNAME:}
 
   speech:
     # 本地不接云服务，音频接入层仍可通过 {"type":"text"} 指令跑通对话

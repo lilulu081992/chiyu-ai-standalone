@@ -39,12 +39,18 @@ public class ConsentDocument {
     /** ELECTRONIC / PAPER */
     private String signMethod;
 
+    /** 签名图片地址（电子签名板/上传件），纸质件可为空 */
+    private String signatureUrl;
+
     private LocalDateTime signedAt;
 
     /** SIGNED / VOID */
     private String status;
 
     private String voidReason;
+
+    /** 作废时间，只改状态不删数据 */
+    private LocalDateTime voidAt;
 
     private String remark;
 

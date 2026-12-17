@@ -35,7 +35,21 @@ public class ClinicVisit {
 
     private String room;
 
-    /** WAITING / IN_TREATMENT / DONE / CANCELLED */
+    /** 分诊号，同店同日递增；为空表示尚未入队（v43 之前的存量记录） */
+    private Integer queueNo;
+
+    /** NORMAL / URGENT / VIP，叫号时优先级高于号码大小 */
+    private String priority;
+
+    /** 最近一次叫号时间 */
+    private LocalDateTime calledAt;
+
+    private String calledBy;
+
+    /** 过号次数；重呼成功后保留，用于识别反复错过的患者 */
+    private Integer skipCount;
+
+    /** WAITING / CALLED / IN_TREATMENT / SKIPPED / DONE / CANCELLED */
     private String status;
 
     private LocalDateTime checkInAt;

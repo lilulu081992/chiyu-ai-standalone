@@ -3,15 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>齿语 · 口腔门诊患者服务系统｜产品功能说明</title>
-<meta name="description" content="齿语是一套面向口腔门诊与连锁机构的信息管理系统，包含门店与账号管理、患者档案、预约排班、患者端小程序、来电接听与通话记录、门店知识库等功能。本页说明系统各模块的功能与使用方式。">
-<meta name="keywords" content="口腔门诊管理系统,患者预约系统,门店管理,通话记录,患者小程序">
+<title>齿语 · 口腔门诊患者服务系统｜三种交付形态</title>
+<meta name="description" content="齿语是面向口腔门诊与连锁机构的信息管理系统，覆盖门店、患者档案、预约排班、来电接听与门店知识库。提供免费单机版、飞牛 NAS 版与 SaaS 版三种交付形态。">
+<meta name="keywords" content="口腔门诊管理系统,患者预约系统,门店管理,通话记录,患者小程序,NAS私有化部署">
 <!-- TODO(备案上线后): 改为 index,follow。当前含占位备案号/联系方式，先禁止收录 -->
 <meta name="robots" content="noindex,nofollow">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="齿语 · 口腔门诊患者服务系统｜产品功能说明">
-<meta property="og:description" content="面向口腔门诊与连锁机构的信息管理系统：门店与账号、患者档案与预约、患者端小程序、来电接听与通话记录、门店知识库。">
+<meta property="og:title" content="齿语 · 口腔门诊患者服务系统｜三种交付形态">
+<meta property="og:description" content="从本地单机到联网私有化：免费单机版、飞牛 NAS 版、SaaS 版，数据始终由你掌握。">
 <!-- TODO(备案后): 补齐 og:url / og:image 的绝对 URL（https://chiyu.top/...），域名备案并解析后再填 -->
 <meta name="theme-color" content="#0d8079">
 <link rel="icon" href="/assets/img/logo.png">
@@ -31,192 +31,260 @@
       </span>
     </a>
     <nav class="hd-nav" aria-label="页面导航">
-      <a href="#features">功能</a>
-      <a href="#modules">系统构成</a>
-      <a href="#usage">使用方式</a>
-      <a href="#security">数据与安全</a>
+      <a href="#plans">三种形态</a>
+      <a href="#capabilities">核心能力</a>
+      <a href="#download">下载</a>
+      <a href="#safety">数据与安全</a>
+      <a href="#try">在线体验</a>
       <a href="#contact">联系方式</a>
-      <a href="#support">支持</a>
+      <a class="nav-cta" href="https://gitee.com/lilulu081992/chiyu-ai-standalone/releases/download/v1.0.0/ChiyuConsole-Standalone-1.0.0-win-x64.zip" data-download>免费下载</a>
     </nav>
   </div>
 </header>
 
 <main id="top">
 
-  <!-- ==================== 概述 ==================== -->
+  <!-- ==================== 首屏 ==================== -->
   <section class="hero">
     <div class="wrap hero-in">
       <div class="hero-txt">
-        <p class="kicker">产品功能说明</p>
-        <h1>齿语<br>口腔门诊患者服务系统</h1>
-        <p class="lede">
-          这是一套供口腔门诊与连锁机构内部使用的信息管理系统，用于管理门店、患者档案、预约排班，
-          并通过患者端小程序承接线上预约，同时记录来电接听情况。
+        <p class="kicker light">齿语 · 产品形态</p>
+        <h1>一套系统，<br><span class="hero-em">三种交付形态。</span></h1>
+        <p class="hero-lede">
+          面向口腔门诊与连锁机构的信息管理系统，覆盖门店、患者档案、预约排班、来电接听与门店知识库。
+          按部署方式提供三种形态，从本机到院内，数据始终由你掌握。
         </p>
-        <dl class="facts">
-          <div>
-            <dt>适用对象</dt>
-            <dd>口腔门诊、连锁机构</dd>
-          </div>
-          <div>
-            <dt>系统形态</dt>
-            <dd>网页管理端 + 患者小程序</dd>
-          </div>
-          <div>
-            <dt>覆盖环节</dt>
-            <dd>门店、患者、预约、来电</dd>
-          </div>
-        </dl>
+        <div class="hero-actions">
+          <a class="btn btn-primary btn-lg" href="https://gitee.com/lilulu081992/chiyu-ai-standalone/releases/download/v1.0.0/ChiyuConsole-Standalone-1.0.0-win-x64.zip" data-download>下载免费单机版 <span aria-hidden="true">↓</span></a>
+          <a class="btn btn-ghost btn-lg" href="https://chiyuai.online/console.html?demo=1" target="_blank" rel="noopener">在线体验管理后台（自动带入体验账号） <span aria-hidden="true">↗</span></a>
+          <a class="btn btn-ghost btn-lg" href="#plans">查看三种形态</a>
+        </div>
+        <ul class="hero-facts">
+          <li><strong>管理而非诊断</strong><span>不做影像判读与治疗决策</span></li>
+          <li><strong>数据不托管</strong><span>患者信息留在你的设备</span></li>
+          <li><strong>断网可用</strong><span>本地形态不依赖云服务</span></li>
+        </ul>
       </div>
 
-      <aside class="hero-card" aria-label="系统模块总览">
-        <p class="hc-title">模块总览</p>
-        <ul class="hc-list">
-          <li><span>01</span>门店与账号管理</li>
-          <li><span>02</span>患者档案与预约</li>
-          <li><span>03</span>患者端小程序</li>
-          <li><span>04</span>来电接听与通话记录</li>
-          <li><span>05</span>门店知识库</li>
-          <li><span>06</span>信息校验与操作日志</li>
+      <aside class="hero-panel" aria-label="三种形态速览">
+        <p class="hp-title">按部署方式选择</p>
+        <ul class="hp-list">
+          <li>
+            <span class="hp-n">01</span>
+            <span class="hp-b"><strong>免费单机版</strong><em>本机 / 局域网 · 开源计划</em></span>
+          </li>
+          <li class="hp-hot">
+            <span class="hp-n">02</span>
+            <span class="hp-b"><strong>飞牛 NAS 版</strong><em>飞牛 fnOS · 推荐形态</em></span>
+            <span class="hp-tag">推荐</span>
+          </li>
+          <li>
+            <span class="hp-n">03</span>
+            <span class="hp-b"><strong>SaaS 版</strong><em>联网托管 · 规划中</em></span>
+          </li>
         </ul>
+        <p class="hp-foot">同一套代码，靠部署形态与模块开关区分能力边界。</p>
       </aside>
     </div>
   </section>
 
-  <!-- ==================== 功能说明 ==================== -->
-  <section id="features" class="sec">
+  <!-- ==================== 三大板块 ==================== -->
+  <section id="plans" class="sec">
     <div class="wrap">
-      <p class="kicker">功能说明</p>
-      <h2>系统提供以下六个功能模块</h2>
+      <div class="sec-head">
+        <p class="kicker">三种交付形态</p>
+        <h2>数据留在哪里，决定了形态边界</h2>
+        <p class="lede narrow">三个版本的差异不在功能堆叠，而在「数据留在谁那里、云能力开到哪一步、运维由谁承担」。</p>
+      </div>
 
-      <div class="grid">
-        <article class="card">
-          <p class="num">01</p>
+      <div class="plans">
+
+        <!-- 免费单机版 -->
+        <article class="plan">
+          <div class="plan-head">
+            <span class="plan-badge">开源计划 · 免费</span>
+            <h3>免费单机版</h3>
+            <p class="plan-line">数据留在本机，断网也能用</p>
+            <p class="plan-for">适用：1–2 椅极小微诊所、牙医个人、同行开发者</p>
+          </div>
+          <ul class="plan-list">
+            <li>单机 / 局域网部署，SQLite 或本地 MySQL</li>
+            <li>门店与账号管理、角色权限</li>
+            <li>患者档案、就诊记录与预约排班</li>
+            <li>门店知识库：价目、医保政策、排班、常见问题</li>
+            <li>操作日志与信息校验</li>
+          </ul>
+          <p class="plan-note">边界：开源版不含 AI 电话、BYOM 管理台与自动备份升级；3 账号为官方支持范围，社区支持。</p>
+          <a class="btn btn-primary btn-block" href="https://gitee.com/lilulu081992/chiyu-ai-standalone/releases/download/v1.0.0/ChiyuConsole-Standalone-1.0.0-win-x64.zip" data-download>下载免费单机版 <span aria-hidden="true">↓</span></a>
+        </article>
+
+        <!-- 飞牛 NAS 版 -->
+        <article class="plan plan-featured">
+          <div class="plan-head">
+            <span class="plan-badge featured">推荐 · 私有化交付</span>
+            <h3>飞牛 NAS 版</h3>
+            <p class="plan-line">数据留院内，AI 电话与经营能力都在本地</p>
+            <p class="plan-for">适用：已装飞牛 NAS（fnOS）或本地服务器、1–10 椅、重视数据主权的小诊所与小连锁</p>
+          </div>
+          <ul class="plan-list">
+            <li>飞牛 fnOS 上 Docker Compose 部署，业务数据全部留院内</li>
+            <li>7×24 AI 电话接听：答价格、查排班、通话中登记预约</li>
+            <li>接不住自动转人工，通话明细与日报可查</li>
+            <li>完整 BYOM 自定义模型管理台与密钥托管</li>
+            <li>不限账号，角色权限与操作审计完整</li>
+            <li>自动备份、一键升级与付费支持 SLA</li>
+          </ul>
+          <p class="plan-note">语音识别与呼叫网关需出站公网；患者的姓名、病历、影像、账目不上传云端。飞牛 fnOS 及白名单内 x86 机型提供保证。</p>
+          <a class="btn btn-primary btn-block" href="#contact">了解接入方式</a>
+        </article>
+
+        <!-- SaaS 版 -->
+        <article class="plan plan-muted">
+          <div class="plan-head">
+            <span class="plan-badge">规划中 · 条件触发</span>
+            <h3>SaaS 版</h3>
+            <p class="plan-line">开箱即用、零运维的联网形态</p>
+            <p class="plan-for">适用：无 IT 能力、追求零运维的小连锁</p>
+          </div>
+          <ul class="plan-list">
+            <li>开箱即用，无需自备服务器</li>
+            <li>7×24 AI 电话与每日通话日报</li>
+            <li>患者端小程序与营销活动</li>
+            <li>短信触达与自助找回密码</li>
+            <li>按门店按月订阅，模块可选</li>
+          </ul>
+          <p class="plan-note">需企业 / 医疗机构主体与相应资质；当前 90 天规划内仅做条件核对，不启动该形态。</p>
+          <a class="btn btn-outline btn-block" href="#contact">了解规划</a>
+        </article>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 在线体验 ==================== -->
+  <section id="try" class="sec sec-soft">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="kicker">在线体验</p>
+        <h2>直接打开，立即上手</h2>
+        <p class="lede narrow">无需安装：浏览器打开管理后台查看主界面；微信扫码进入患者端小程序。</p>
+      </div>
+      <div class="plans">
+        <article class="plan">
+          <div class="plan-head">
+            <span class="plan-badge">管理后台</span>
+            <h3>在线体验管理后台</h3>
+            <p class="plan-line">浏览器直接访问，无需安装客户端</p>
+            <p class="plan-for">体验账号：13900001111　密码：Store@123</p>
+          </div>
+          <ul class="plan-list">
+            <li>点下面的按钮即可自动带入体验账号进入，无需手动输入</li>
+            <li>门店概览、患者档案、预约排班、收费管理均可体验</li>
+            <li>体验账号的密码由平台统一维护，不能修改</li>
+          </ul>
+          <a class="btn btn-primary btn-block" href="https://chiyuai.online/console.html?demo=1" target="_blank" rel="noopener">用体验账号直接进入 <span aria-hidden="true">↗</span></a>
+          <a class="btn btn-ghost btn-block" style="margin-top:8px" href="https://chiyuai.online/console.html" target="_blank" rel="noopener">用账号密码登录</a>
+        </article>
+        <article class="plan">
+          <div class="plan-head">
+            <span class="plan-badge">患者端小程序</span>
+            <h3>微信扫码打开</h3>
+            <p class="plan-line">患者自助预约、查看门店与记录</p>
+          </div>
+          <div class="qr-box">
+            <img class="qr-img" src="/assets/img/patient-miniapp-qr.png" alt="患者端小程序二维码" width="200" height="200" loading="lazy">
+          </div>
+          <p class="plan-note">打开微信「扫一扫」或长按识别二维码。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 下载 ==================== -->
+  <section id="download" class="sec sec-download">
+    <div class="wrap">
+      <div class="download-card">
+        <div class="download-txt">
+          <p class="kicker">免费单机版</p>
+          <h2>装在本机，就能开始用</h2>
+          <p class="lede">
+            适用于本机或局域网部署，患者数据不离开你的设备。Windows x64 安装包，下载解压即可运行；国内网络建议选择 Gitee 镜像。
+          </p>
+          <!-- 版本升级：改页面底部脚本的 DOWNLOAD_URL / DOWNLOAD_MIRROR 两个常量即可全站生效；
+               下方 href 与常量保持一致，作为无 JS 时的静态兜底，两处内容相同的 v1.0.0 安装包。 -->
+          <div class="download-actions">
+            <a class="btn btn-primary btn-lg" href="https://gitee.com/lilulu081992/chiyu-ai-standalone/releases/download/v1.0.0/ChiyuConsole-Standalone-1.0.0-win-x64.zip" data-download>国内下载 · Gitee <span aria-hidden="true">↓</span></a>
+            <a class="btn btn-ghost btn-lg" href="https://github.com/lilulu081992/chiyu-ai-standalone/releases/download/v1.0.0/ChiyuConsole-Standalone-1.0.0-win-x64.zip" data-download-mirror>GitHub 备用镜像</a>
+          </div>
+          <p class="download-status" id="download-status">v1.0.0 · Windows x64 安装包，国内建议 Gitee</p>
+        </div>
+        <dl class="download-facts">
+          <div><dt>当前版本</dt><dd>v1.0.0 · Windows x64</dd></div>
+          <div><dt>部署方式</dt><dd>单机 / 局域网</dd></div>
+          <div><dt>数据位置</dt><dd>本机，不上传云端</dd></div>
+          <div><dt>支持方式</dt><dd>GitHub issue 社区支持</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 核心能力 ==================== -->
+  <section id="capabilities" class="sec">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="kicker">核心能力</p>
+        <h2>六个功能模块，覆盖门诊日常</h2>
+        <p class="lede narrow">三个版本共享同一套功能底座，差异在于云能力与运维服务的开放程度。</p>
+      </div>
+
+      <div class="cap-grid">
+        <article class="cap">
+          <p class="cap-n">01</p>
           <h3>门店与账号管理</h3>
-          <p>按门店组织结构维护门店信息，为员工分配账号与角色。不同角色可访问的功能与数据范围不同，所有后台操作均写入操作日志，可按时间与人员查询。</p>
+          <p>按门店组织结构维护信息，为员工分配账号与角色；不同角色可见的数据范围不同，后台操作写入日志。</p>
         </article>
-
-        <article class="card">
-          <p class="num">02</p>
+        <article class="cap">
+          <p class="cap-n">02</p>
           <h3>患者档案与预约</h3>
-          <p>记录患者基本信息与就诊记录，支持按医生、按时间维护排班表。预约可来源于前台登记、患者端自助提交或来电登记，统一进入同一列表，并标记到店与取消状态。</p>
+          <p>记录患者基本信息与就诊记录，按医生、按时间维护排班；前台登记、患者自助与来电登记统一进入同一列表。</p>
         </article>
-
-        <article class="card">
-          <p class="num">03</p>
+        <article class="cap">
+          <p class="cap-n">03</p>
           <h3>患者端小程序</h3>
-          <p>患者通过微信小程序查看门店信息、医生与可约时段，自助提交预约，查看自己的预约记录。门店可发布公告与活动信息，患者在首页可见。</p>
+          <p>查看门店信息、医生与可约时段，自助提交预约与查看记录；门店可发布公告与活动信息。</p>
         </article>
-
-        <article class="card">
-          <p class="num">04</p>
+        <article class="cap">
+          <p class="cap-n">04</p>
           <h3>来电接听与通话记录</h3>
-          <p>记录门店来电的接听情况，包含通话时间、时长、来电号码与通话内容摘要。通话中登记的预约会直接写入预约列表；遇到无法判断的问题，可转为人工接听。</p>
+          <p>记录通话时间、时长、号码与内容摘要；通话中登记的预约直接写入预约列表，无法判断时转人工。</p>
         </article>
-
-        <article class="card">
-          <p class="num">05</p>
+        <article class="cap">
+          <p class="cap-n">05</p>
           <h3>门店知识库</h3>
-          <p>集中维护门店的价目表、医保政策、医生排班与常见问题。知识库内容供接听与自助查询时引用，修改后即时生效，便于统一各门店的口径。</p>
+          <p>集中维护价目表、医保政策、医生排班与常见问题；修改后即时生效，便于统一各门店对外口径。</p>
         </article>
-
-        <article class="card">
-          <p class="num">06</p>
+        <article class="cap">
+          <p class="cap-n">06</p>
           <h3>信息校验与操作日志</h3>
-          <p>对外回复的信息会与知识库内容比对，涉及金额、政策等关键项不一致时不直接输出，转由人工确认。系统保留每一次改动与查询痕迹，便于事后核对。</p>
+          <p>对外回复与知识库比对，金额、政策等关键项不一致时不直接输出，转人工确认；改动与查询留痕可追溯。</p>
         </article>
       </div>
-    </div>
-  </section>
-
-  <!-- ==================== 系统构成 ==================== -->
-  <section id="modules" class="sec">
-    <div class="wrap">
-      <p class="kicker">系统构成</p>
-      <h2>三部分协同工作</h2>
-
-      <div class="stack">
-        <div class="stack-item">
-          <p class="num">A</p>
-          <h3>网页管理端</h3>
-          <p>供门店管理者与前台使用。包含门店设置、员工与权限、患者档案、预约排班、知识库维护、通话记录查询与经营数据查看。</p>
-        </div>
-        <div class="stack-item">
-          <p class="num">B</p>
-          <h3>患者端小程序</h3>
-          <p>供患者使用。包含门店与医生展示、在线预约、公告活动、我的预约。患者信息与就诊记录通过账号与手机号与门店侧数据关联。</p>
-        </div>
-        <div class="stack-item">
-          <p class="num">C</p>
-          <h3>通话服务</h3>
-          <p>承接门店来电，按知识库内容应答常见问题，记录通话明细，并在通话过程中登记预约。超出处理范围时转接人工。</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ==================== 使用方式 ==================== -->
-  <section id="usage" class="sec">
-    <div class="wrap">
-      <p class="kicker">使用方式</p>
-      <h2>门店接入的四个步骤</h2>
-
-      <ol class="steps">
-        <li>
-          <span class="step-n">1</span>
-          <div>
-            <h3>建立门店与账号</h3>
-            <p>录入门店基础信息，为管理者与前台创建账号并分配角色，确定各自可见的数据范围。</p>
-          </div>
-        </li>
-        <li>
-          <span class="step-n">2</span>
-          <div>
-            <h3>维护知识库与排班</h3>
-            <p>录入价目、医保政策、医生信息与排班表。这部分内容后续会用于对外应答与患者端展示，需要与实际保持一致。</p>
-          </div>
-        </li>
-        <li>
-          <span class="step-n">3</span>
-          <div>
-            <h3>开通患者端</h3>
-            <p>在微信小程序中展示门店与可约时段，患者可自行提交预约；门店在管理端统一查看与处理。</p>
-          </div>
-        </li>
-        <li>
-          <span class="step-n">4</span>
-          <div>
-            <h3>接入来电并复核</h3>
-            <p>配置来电接入后，通话与预约记录进入系统。管理者可查看通话明细与登记结果，对异常记录进行修正。</p>
-          </div>
-        </li>
-      </ol>
     </div>
   </section>
 
   <!-- ==================== 数据与安全 ==================== -->
-  <section id="security" class="sec">
+  <section id="safety" class="sec sec-soft">
     <div class="wrap">
-      <p class="kicker">数据与安全</p>
-      <h2>数据按门店隔离，操作留痕</h2>
-
-      <div class="sec-grid">
-        <div class="sec-item">
-          <h3>门店数据隔离</h3>
-          <p>不同门店的数据相互独立，查询与写入均限定在当前门店范围内，避免跨门店读取患者信息。</p>
-        </div>
-        <div class="sec-item">
-          <h3>角色与权限</h3>
-          <p>功能按角色授权，涉及全部门店的操作单独授权，普通门店账号无法访问。</p>
-        </div>
-        <div class="sec-item">
-          <h3>操作日志</h3>
-          <p>关键操作记录操作人、时间与内容，可追溯；记录不可由前端修改。</p>
-        </div>
-        <div class="sec-item">
-          <h3>登录会话</h3>
-          <p>登录凭据设有有效期，持续使用时自动续期，长时间未操作需重新登录。</p>
-        </div>
+      <div class="sec-head">
+        <p class="kicker">数据与安全</p>
+        <h2>数据按门店隔离，操作留痕</h2>
+        <p class="lede narrow">系统只用于门诊管理与信息记录，不提供诊断、影像判读或治疗决策。</p>
+      </div>
+      <div class="safe-grid">
+        <div class="safe"><h3>门店数据隔离</h3><p>不同门店的数据相互独立，查询与写入限定在当前门店范围内。</p></div>
+        <div class="safe"><h3>角色与权限</h3><p>功能按角色授权，涉及全部门店的操作单独授权，普通账号无法访问。</p></div>
+        <div class="safe"><h3>操作日志</h3><p>关键操作记录操作人、时间与内容，可追溯，记录不可由前端修改。</p></div>
+        <div class="safe"><h3>登录会话</h3><p>登录凭据设有有效期，持续使用自动续期，长时间未操作需重新登录。</p></div>
       </div>
     </div>
   </section>
@@ -224,20 +292,22 @@
   <!-- ==================== 联系方式 ==================== -->
   <section id="contact" class="sec">
     <div class="wrap">
-      <p class="kicker">联系方式</p>
-      <h2>关于本系统</h2>
-      <p class="lede narrow">
-        本页为齿语口腔门诊患者服务系统的功能说明页面。如需了解系统功能、接入方式或技术细节，
-        可通过下方渠道联系。
-      </p>
-
-      <!-- TODO(上线前必改): 以下为占位联系方式，禁止直接对外发布。替换为真实号码与微信号。
-           个人主体备案阶段不得放营销/价格内容；本页仅为功能说明，联系方式保持中性。 -->
+      <div class="sec-head">
+        <p class="kicker">联系方式</p>
+        <h2>关于本系统</h2>
+        <p class="lede narrow">本页为齿语口腔门诊患者服务系统的功能说明页面。如需了解接入方式或技术细节，可通过下方渠道联系。</p>
+      </div>
+      <!-- 个人主体备案阶段不得放营销/价格内容；本页仅为功能说明，联系方式保持中性。 -->
       <div class="contact-card">
         <div>
-          <p class="cc-label">联系方式</p>
-          <p class="cc-value plain">待填写</p>
-          <p class="cc-note">上线前替换为真实电话 / 微信</p>
+          <p class="cc-label">联系电话</p>
+          <p class="cc-value plain"><a href="tel:19243092208">192 4309 2208</a></p>
+          <p class="cc-note">与微信同为联系渠道</p>
+        </div>
+        <div>
+          <p class="cc-label">微信号</p>
+          <p class="cc-value plain">chiyu_ai1</p>
+          <p class="cc-note">添加好友请注明来意</p>
         </div>
         <div>
           <p class="cc-label">系统部署</p>
@@ -248,42 +318,33 @@
     </div>
   </section>
 
-  <!-- ==================== 打赏支持 ==================== -->
-  <section id="support" class="sec">
-    <div class="wrap">
-      <p class="kicker">支持项目</p>
-      <h2>打赏支持</h2>
-      <p class="lede narrow">
-        如果这个项目对你有帮助，可以通过下面的二维码自愿打赏，用于支持后续维护与开发。
-        打赏为自愿行为，不构成任何服务或产品购买，也不影响系统的任何功能。
-      </p>
-
-      <div class="donate-grid">
-        <figure class="donate-card">
-          <a class="donate-link" href="/assets/img/donate-wechat.jpg" target="_blank" rel="noopener" aria-label="查看微信支付收款码大图">
-            <img src="/assets/img/donate-wechat.jpg" alt="微信支付打赏收款码" loading="lazy" width="1080" height="1471">
-          </a>
-          <figcaption>
-            <span class="donate-badge donate-wx">微信支付</span>
-            <span class="donate-hint">打开微信「扫一扫」</span>
-          </figcaption>
-        </figure>
-
-        <figure class="donate-card">
-          <a class="donate-link" href="/assets/img/donate-alipay.jpg" target="_blank" rel="noopener" aria-label="查看支付宝收款码大图">
-            <img src="/assets/img/donate-alipay.jpg" alt="支付宝打赏收款码" loading="lazy" width="1080" height="1620">
-          </a>
-          <figcaption>
-            <span class="donate-badge donate-ali">支付宝</span>
-            <span class="donate-hint">打开支付宝「扫一扫」</span>
-          </figcaption>
-        </figure>
-      </div>
-      <p class="donate-note">点击二维码可查看大图，便于扫码识别。</p>
-    </div>
-  </section>
-
 </main>
+
+<!-- ==================== 轻量打赏提示 ==================== -->
+<aside class="tip-donate" id="support" aria-label="打赏支持">
+  <div class="wrap">
+    <details class="tip-details">
+      <summary>
+        <span class="tip-title">创作不易，客户资源打赏</span>
+        <span class="tip-sub">若齿语对你有帮助，可自愿打赏支持后续维护</span>
+        <span class="tip-toggle">支持一下</span>
+      </summary>
+      <div class="tip-body">
+        <div class="tip-qr">
+          <a href="/assets/img/donate-wechat.jpg" target="_blank" rel="noopener" aria-label="查看微信支付收款码大图">
+            <img src="/assets/img/donate-wechat.jpg" alt="微信支付打赏收款码" loading="lazy" width="1080" height="1471">
+            <span class="donate-badge donate-wx">微信支付</span>
+          </a>
+          <a href="/assets/img/donate-alipay.jpg" target="_blank" rel="noopener" aria-label="查看支付宝收款码大图">
+            <img src="/assets/img/donate-alipay.jpg" alt="支付宝打赏收款码" loading="lazy" width="1080" height="1620">
+            <span class="donate-badge donate-ali">支付宝</span>
+          </a>
+        </div>
+        <p class="tip-note">点击二维码可查看大图便于扫码。打赏为自愿行为，不构成任何服务或产品购买，也不影响系统功能。</p>
+      </div>
+    </details>
+  </div>
+</aside>
 
 <!-- ==================== 页脚 ==================== -->
 <footer class="ft">
@@ -297,6 +358,25 @@
     </p>
   </div>
 </footer>
+
+<script>
+/* 免费单机版安装包直链——版本升级只需改这两个常量，一处修改全站生效。
+   主链：Gitee（国内快）；镜像：GitHub（备用）。两个地址指向同一个 v1.0.0 安装包。
+   HTML 中按钮的 href 与此处保持一致，作为无 JS 时的静态兜底；常量留空则沿用 HTML 静态值。 */
+(function () {
+  var DOWNLOAD_URL = 'https://gitee.com/lilulu081992/chiyu-ai-standalone/releases/download/v1.0.0/ChiyuConsole-Standalone-1.0.0-win-x64.zip';
+  var DOWNLOAD_MIRROR = 'https://github.com/lilulu081992/chiyu-ai-standalone/releases/download/v1.0.0/ChiyuConsole-Standalone-1.0.0-win-x64.zip';
+  function apply(attr, url) {
+    if (!url) return;
+    var links = document.querySelectorAll('[' + attr + ']');
+    for (var i = 0; i < links.length; i++) links[i].setAttribute('href', url);
+  }
+  apply('data-download', DOWNLOAD_URL);
+  apply('data-download-mirror', DOWNLOAD_MIRROR);
+  var status = document.getElementById('download-status');
+  if (status && DOWNLOAD_URL) status.textContent = 'v1.0.0 · Windows x64 安装包已就绪';
+})();
+</script>
 
 </body>
 </html>

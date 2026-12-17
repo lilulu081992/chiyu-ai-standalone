@@ -83,7 +83,7 @@ class ClinicFlowTest {
 
     private ClinicPatient newPatient(String name, String phone) {
         return patientService.create(new PatientCommand(null, name, phone, "女",
-                LocalDate.of(1990, 1, 1), "110101199001011234", "朝阳区测试路 1 号",
+                LocalDate.of(1990, 1, 1), "110101199003072316", "朝阳区测试路 1 号",
                 "青霉素过敏", null, null, "朋友介绍", null, "医保", "成人", null));
     }
 
@@ -117,8 +117,9 @@ class ClinicFlowTest {
         ClinicPatient p = newPatient("测试患者甲", "13800008001");
         assertThat(p.getChartNo()).startsWith("P");
         assertThat(p.getPhoneMasked()).isEqualTo("138****8001");
-        assertThat(p.getIdCardMasked()).startsWith("1101").endsWith("1234");
-        assertThat(p.getIdCardMasked()).doesNotContain("19900101");
+        // P1-6：fixture 改用校验位合法的身份证 110101199003072316，掩码尾号相应为 2316。
+        assertThat(p.getIdCardMasked()).startsWith("1101").endsWith("2316");
+        assertThat(p.getIdCardMasked()).doesNotContain("19900307");
 
         assertThat(patientService.list("测试患者甲", null, null, false))
                 .extracting(ClinicPatient::getId).contains(p.getId());

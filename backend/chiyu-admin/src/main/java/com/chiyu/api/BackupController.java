@@ -1,8 +1,6 @@
 package com.chiyu.api;
 
 import com.chiyu.audit.Audited;
-import com.chiyu.auth.AuthContext;
-import com.chiyu.auth.AuthUser;
 import com.chiyu.auth.Perm;
 import com.chiyu.auth.RequiresPerm;
 import com.chiyu.backup.BackupService;
@@ -33,6 +31,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import static com.chiyu.common.Operators.operator;
 
 /** 备份中心：配置、手动备份、记录、下载、还原。 */
 @Tag(name = "备份中心")
@@ -44,11 +43,6 @@ public class BackupController {
 
     public BackupController(BackupService service) {
         this.service = service;
-    }
-
-    private String operator() {
-        AuthUser me = AuthContext.require();
-        return me.displayName() == null || me.displayName().isBlank() ? me.username() : me.displayName();
     }
 
     @RequiresPerm(Perm.BACKUP_VIEW)
@@ -116,3 +110,4 @@ public class BackupController {
         return R.ok(service.restore(file, confirm, operator()));
     }
 }
+

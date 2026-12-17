@@ -5,12 +5,10 @@ import com.chiyu.common.BizException;
 import com.chiyu.common.ToothCodes;
 import com.chiyu.common.tenant.TenantContext;
 import com.chiyu.domain.Bill;
-import com.chiyu.domain.ClinicPatient;
 import com.chiyu.domain.TreatmentPlan;
 import com.chiyu.domain.TreatmentPlanItem;
 import com.chiyu.domain.TreatmentPlanPayment;
 import com.chiyu.domain.TreatmentPlanStage;
-import com.chiyu.dto.TreatmentPlanCommands.BillLinkCommand;
 import com.chiyu.dto.TreatmentPlanCommands.ItemCommand;
 import com.chiyu.dto.TreatmentPlanCommands.PaymentCommand;
 import com.chiyu.dto.TreatmentPlanCommands.PlanCommand;
@@ -528,13 +526,7 @@ public class TreatmentPlanService {
     }
 
     private void requirePatient(Long patientId) {
-        if (patientId == null) {
-            throw new BizException(400, "缺少患者档案");
-        }
-        ClinicPatient p = patientMapper.selectById(patientId);
-        if (p == null || (p.getDeleted() != null && p.getDeleted() == 1)) {
-            throw new BizException(404, "患者档案不存在或已在回收站");
-        }
+        ClinicSupport.requirePatient(patientMapper, patientId);
     }
 
     private TreatmentPlan mustExist(Long id) {

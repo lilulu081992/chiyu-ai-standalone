@@ -46,12 +46,16 @@ public class PatientCatalogController {
         this.moduleService = moduleService;
     }
 
-    @Operation(summary = "营业中的门店列表", description = "患者选择就诊门店")
+    @Operation(summary = "营业中且已开通小程序的门店列表", description = "患者选择就诊门店")
     @GetMapping
     public R<List<PatientViews.Store>> stores() {
+        // R4-13/L-12：公开接口只返回营业中且已订阅 MINIAPP 模块的门店。
+        // 旧实现只按 status=1 过滤，未开通小程序的测试门店（33333/哈哈拔牙等）也对外暴露，
+        // 患者扫码即可看到，损害品牌。这里按真实模块订阅过滤，未开通的一律不展示。
         List<PatientViews.Store> stores = tenantMapper.selectList(
                         new LambdaQueryWrapper<Tenant>().eq(Tenant::getStatus, 1))
                 .stream()
+                .filter(t -> moduleService.isEnabled(t.getId(), ModuleCatalog.MINIAPP))
                 .map(this::toStore)
                 .toList();
         return R.ok(stores);

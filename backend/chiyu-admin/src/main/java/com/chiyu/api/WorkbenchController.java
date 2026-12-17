@@ -78,4 +78,16 @@ public class WorkbenchController {
     public R<ClinicVisit> changeStatus(@PathVariable Long id, @RequestBody VisitStatusCommand cmd) {
         return R.ok(service.changeStatus(id, cmd.status()));
     }
+
+    /**
+     * 撤销到诊（R6-P0-1）：签到/登记到诊后的更正路径。
+     * 仅管理员可操作、原因必填，事务内回滚预约状态、就诊记录、号票与分诊当前叫号并写审计日志。
+     */
+    @RequiresPerm(Perm.CLINIC_PATIENT_MANAGE)
+    @Audited(action = "CLINIC_UNDO_CHECK_IN", targetType = "CLINIC_VISIT", targetIdArg = 0)
+    @PostMapping("/visits/{id}/undo-check-in")
+    public R<Map<String, Object>> undoCheckIn(@PathVariable Long id,
+                                              @RequestBody(required = false) com.chiyu.dto.ClinicCommands.UndoCheckInCommand cmd) {
+        return R.ok(service.undoCheckIn(id, cmd == null ? null : cmd.reason()));
+    }
 }

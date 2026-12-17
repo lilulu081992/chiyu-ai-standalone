@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import static com.chiyu.common.Texts.trimToNull;
 
 /**
  * 咨询与转介（迁移自「智齿云」online_consults / patient_messages / consult_notes /
@@ -623,14 +624,6 @@ public class ConsultService {
         return v;
     }
 
-    private String trimToNull(String v) {
-        if (v == null) {
-            return null;
-        }
-        String t = v.trim();
-        return t.isEmpty() ? null : t;
-    }
-
     private String appendRemark(String old, String add) {
         String a = trimToNull(add);
         if (a == null) {
@@ -643,3 +636,4 @@ public class ConsultService {
         return merged.length() > 255 ? merged.substring(0, 255) : merged;
     }
 }
+

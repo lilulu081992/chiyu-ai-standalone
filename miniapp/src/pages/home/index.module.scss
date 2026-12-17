@@ -186,7 +186,8 @@
 }
 
 .quickCard {
-  margin-right: $spacing-md;
+  /* AI 咨询入口下线后该行只剩一张卡，占满整行 */
+  margin-right: 0;
 }
 
 .quickCardAlt {

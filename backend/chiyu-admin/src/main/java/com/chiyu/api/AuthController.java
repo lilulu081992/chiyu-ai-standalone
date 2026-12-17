@@ -47,6 +47,20 @@ public class AuthController {
         return R.ok(authService.login(req));
     }
 
+    @Operation(summary = "体验登录", description = "官网「在线体验」入口：给体验账号签发令牌，不需要密码；未配置体验账号时不开放")
+    @PostMapping("/demo-login")
+    public R<LoginResponse> demoLogin() {
+        return R.ok(authService.demoLogin());
+    }
+
+    @Operation(summary = "忘记密码-通道状态", description = "页面打开时即可判定短信是否可用，避免用户填完账号才发现走不通")
+    @GetMapping("/forgot-password/status")
+    public R<Map<String, Object>> forgotStatus() {
+        boolean ready = passwordResetService.verifyCodeDeliverable();
+        return R.ok(Map.of("smsReady", ready,
+                "message", ready ? "短信通道可用" : "短信通道尚未开通，请联系平台管理员重置密码"));
+    }
+
     @Operation(summary = "忘记密码-获取验证码",
             description = "向账号绑定手机号发送 6 位验证码。账号不存在/未绑手机/发送失败都返回同一结果，防账号枚举")
     @PostMapping("/forgot-password")

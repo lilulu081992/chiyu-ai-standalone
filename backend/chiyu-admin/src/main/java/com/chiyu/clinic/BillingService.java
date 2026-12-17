@@ -6,7 +6,6 @@ import com.chiyu.common.tenant.TenantContext;
 import com.chiyu.domain.Bill;
 import com.chiyu.domain.BillItem;
 import com.chiyu.domain.ChargeItem;
-import com.chiyu.domain.ClinicPatient;
 import com.chiyu.domain.MedicalRecordItem;
 import com.chiyu.domain.Payment;
 import com.chiyu.marketing.CouponRedeemService;
@@ -53,6 +52,7 @@ public class BillingService {
     private final CouponRedeemService couponService;
     private final PointsService pointsService;
     private final ChargeItemCatalog chargeCatalog;
+    private final MembershipService membershipService;
 
     public BillingService(BillMapper billMapper,
                           BillItemMapper itemMapper,
@@ -61,7 +61,8 @@ public class BillingService {
                           MedicalRecordService recordService,
                           CouponRedeemService couponService,
                           PointsService pointsService,
-                          ChargeItemCatalog chargeCatalog) {
+                          ChargeItemCatalog chargeCatalog,
+                          MembershipService membershipService) {
         this.billMapper = billMapper;
         this.itemMapper = itemMapper;
         this.paymentMapper = paymentMapper;
@@ -70,21 +71,53 @@ public class BillingService {
         this.couponService = couponService;
         this.pointsService = pointsService;
         this.chargeCatalog = chargeCatalog;
+        this.membershipService = membershipService;
     }
 
     public record BillDetail(Bill bill, List<BillItem> items, List<Payment> payments) {
     }
 
+    /** 支付方式白名单（R6-P1-9）：BALANCE 为预交款余额支付内部方式 */
+    private static final java.util.Set<String> PAYMENT_METHODS =
+            java.util.Set.of("WECHAT", "ALIPAY", "CASH", "CARD", "OTHER", "BALANCE",
+                    // R8-E16 医保结算：统筹基金支付与个人账户支付分列，便于月底与医保结算单核对
+                    "MEDICAID", "MEDICAID_ACCOUNT");
+    /** 账单状态枚举（R6-P1-14）：筛选非法值 400，不再静默返回空列表 */
+    private static final java.util.Set<String> BILL_STATUSES =
+            java.util.Set.of("UNPAID", "PARTIAL", "PAID", "REFUNDED", "VOID");
+
     public List<Bill> list(Long clinicPatientId, String status, boolean unpaidOnly) {
+        String st = ClinicSupport.trimToNull(status);
+        if (st != null) {
+            st = st.toUpperCase(java.util.Locale.ROOT);
+            if (!BILL_STATUSES.contains(st)) {
+                throw new BizException(400, "账单状态不合法：" + status
+                        + "（可选 UNPAID / PARTIAL / PAID / REFUNDED / VOID）");
+            }
+        }
         LambdaQueryWrapper<Bill> q = new LambdaQueryWrapper<Bill>()
                 .eq(clinicPatientId != null, Bill::getClinicPatientId, clinicPatientId)
-                .eq(status != null && !status.isBlank(), Bill::getStatus, status)
+                .eq(st != null, Bill::getStatus, st)
                 .orderByDesc(Bill::getCreatedAt);
         List<Bill> bills = billMapper.selectList(q);
         if (unpaidOnly) {
             bills.removeIf(b -> outstanding(b).signum() <= 0);
         }
         return bills;
+    }
+
+    /** 支付方式校验并归一（R6-P1-9 / P2-16）：先校验方式，避免被金额校验文案掩盖 */
+    private String normalizeMethod(String raw) {
+        String m = ClinicSupport.trimToNull(raw);
+        if (m == null) {
+            return "OTHER";
+        }
+        String upper = m.toUpperCase(java.util.Locale.ROOT);
+        if (!PAYMENT_METHODS.contains(upper)) {
+            throw new BizException(400, "支付方式不合法：" + raw
+                    + "（可选 WECHAT 微信 / ALIPAY 支付宝 / CASH 现金 / CARD 银行卡 / MEDICAID 医保统筹 / MEDICAID_ACCOUNT 医保个人账户 / OTHER 其他）");
+        }
+        return upper;
     }
 
     public BillDetail detail(Long id) {
@@ -141,8 +174,23 @@ public class BillingService {
             item.setCreatedAt(LocalDateTime.now());
             rows.add(item);
         }
-        return persist(recordId, patientId, discountAmount, couponCode, pointsUsed,
+        return persist(recordId, null, patientId, discountAmount, couponCode, pointsUsed,
                 rows, "由病历划价生成");
+    }
+
+    /**
+     * 由处置单收费：明细由处置单服务按快照构造，这里只负责金额合并、优惠/券/积分
+     * 校验与落库，金额口径与手工开单完全一致，避免出现两套算法。
+     */
+    @Transactional
+    public BillDetail createFromOrder(Long orderId, Long clinicPatientId, BigDecimal discountAmount,
+                                      String couponCode, Integer pointsUsed,
+                                      List<BillItem> rows, String remark) {
+        if (rows == null || rows.isEmpty()) {
+            throw new BizException(400, "处置单没有明细，无法生成收费单");
+        }
+        requirePatient(clinicPatientId);
+        return persist(null, orderId, clinicPatientId, discountAmount, couponCode, pointsUsed, rows, remark);
     }
 
     @Transactional
@@ -157,7 +205,7 @@ public class BillingService {
         for (BillItemCommand c : cmd.items()) {
             rows.add(buildManualItem(c, tenantId, now));
         }
-        return persist(cmd.recordId(), cmd.clinicPatientId(), cmd.discountAmount(),
+        return persist(cmd.recordId(), null, cmd.clinicPatientId(), cmd.discountAmount(),
                 cmd.couponCode(), cmd.pointsUsed(), rows, cmd.remark());
     }
 
@@ -197,7 +245,7 @@ public class BillingService {
         return item;
     }
 
-    private BillDetail persist(Long recordId, Long patientId, BigDecimal discount,
+    private BillDetail persist(Long recordId, Long orderId, Long patientId, BigDecimal discount,
                                String couponCode, Integer pointsUsed,
                                List<BillItem> rows, String remark) {
         Long tenantId = TenantContext.require();
@@ -207,6 +255,7 @@ public class BillingService {
         b.setBillNo(nextBillNo());
         b.setClinicPatientId(patientId);
         b.setRecordId(recordId);
+        b.setOrderId(orderId);
         b.setDiscountAmount(ClinicSupport.money(discount, "优惠金额"));
         b.setPaidAmount(BigDecimal.ZERO);
         b.setRefundedAmount(BigDecimal.ZERO);
@@ -265,31 +314,47 @@ public class BillingService {
     public Bill pay(Long billId, PayCommand cmd) {
         Bill b = mustExist(billId);
         assertActive(b);
+        // P2-16：先校验支付方式，再校验金额与欠费，避免非法 method 被「剩余应收 0.00」掩盖
+        String method = normalizeMethod(cmd.method());
         BigDecimal amount = ClinicSupport.positiveMoney(cmd.amount(), "收款金额");
         BigDecimal remain = outstanding(b);
         if (amount.compareTo(remain) > 0) {
             throw new BizException(400, "收款金额不能超过剩余应收 " + remain.toPlainString() + " 元");
         }
-        insertPayment(b, "IN", amount, cmd.method(), cmd.tradeNo(), cmd.remark());
-        return refresh(b);
+        insertPayment(b, "IN", amount, method, cmd.tradeNo(), cmd.remark());
+        Bill updated = refresh(b);
+        // 实收变化可能跨过会员门槛：重算失败不影响已完成的收款
+        membershipService.recalcQuietly(b.getClinicPatientId());
+        return updated;
     }
 
     @Transactional
     public Bill refund(Long billId, RefundCommand cmd) {
         Bill b = mustExist(billId);
         assertActive(b);
+        String method = normalizeMethod(cmd.method());
         BigDecimal amount = ClinicSupport.positiveMoney(cmd.amount(), "退款金额");
         BigDecimal netPaid = netPaid(b);
         if (amount.compareTo(netPaid) > 0) {
             throw new BizException(400, "退款金额不能超过净已收 " + netPaid.toPlainString() + " 元");
         }
-        insertPayment(b, "OUT", amount, cmd.method(), null, cmd.remark());
-        return refresh(b);
+        insertPayment(b, "OUT", amount, method, null, cmd.remark());
+        Bill updated = refresh(b);
+        // 退款只更新累计实收，不自动降级（只升不降）
+        membershipService.recalcQuietly(b.getClinicPatientId());
+        return updated;
     }
 
+    /**
+     * 作废账单（R6-P1-13）：幂等——已作废再次操作返回 400「账单已作废」而非 200；
+     * 仍要求先退款（净已收必须为 0）。作废后其历史收退款流水在报表中默认排除并单列为「已冲销」。
+     */
     @Transactional
     public Bill voidBill(Long id) {
         Bill b = mustExist(id);
+        if ("VOID".equals(b.getStatus())) {
+            throw new BizException(400, "账单已作废，请勿重复操作");
+        }
         if (netPaid(b).signum() > 0) {
             throw new BizException(400, "已收款的账单不能直接作废，请先退款");
         }
@@ -303,12 +368,14 @@ public class BillingService {
 
     private void insertPayment(Bill b, String direction, BigDecimal amount,
                                String method, String tradeNo, String remark) {
+        // 兜底再校验一次：即使绕过 pay/refund 直接调用也绝不落非法方式
+        String normalized = normalizeMethod(method);
         Payment p = new Payment();
         p.setTenantId(b.getTenantId());
         p.setBillId(b.getId());
         p.setDirection(direction);
         p.setAmount(amount);
-        p.setMethod(ClinicSupport.trimToNull(method));
+        p.setMethod(normalized);
         p.setTradeNo(ClinicSupport.trimToNull(tradeNo));
         p.setOperator(ClinicSupport.currentOperator());
         p.setOccurredAt(LocalDateTime.now());
@@ -364,13 +431,7 @@ public class BillingService {
     }
 
     private void requirePatient(Long patientId) {
-        if (patientId == null) {
-            throw new BizException(400, "缺少患者档案");
-        }
-        ClinicPatient p = patientMapper.selectById(patientId);
-        if (p == null || (p.getDeleted() != null && p.getDeleted() == 1)) {
-            throw new BizException(404, "患者档案不存在或已在回收站");
-        }
+        ClinicSupport.requirePatient(patientMapper, patientId);
     }
 
     private Bill mustExist(Long id) {

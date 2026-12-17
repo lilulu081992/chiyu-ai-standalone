@@ -40,7 +40,10 @@ public class MybatisPlusConfig {
             "ai_usage_ledger", "ai_usage_monthly", "subscription_invoice",
             // v28 新增：公众号绑定与日报流水。微信回调只有 openid、没有租户上下文，
             // 定时任务要跨门店遍历；放行插件后每条 SQL 都显式带 tenant_id，反而更可控
-            "wx_mp_follower", "wx_mp_bind_code", "report_push_log");
+            "wx_mp_follower", "wx_mp_bind_code", "report_push_log",
+            // v50 新增：账号级界面偏好。按登录账号 user_id 一人一条、跨门店跟随账号，
+            // 存取都只按当前 AuthContext 的 userId 走主键，不参与门店隔离
+            "ui_pref");
 
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {

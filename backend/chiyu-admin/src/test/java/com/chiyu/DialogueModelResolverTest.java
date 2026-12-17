@@ -1,6 +1,5 @@
 package com.chiyu;
 
-import com.chiyu.assistant.LlmCallResult;
 import com.chiyu.assistant.LlmClient;
 import com.chiyu.assistant.LlmDialogueIntentResolver;
 import com.fasterxml.jackson.databind.ObjectMapper;

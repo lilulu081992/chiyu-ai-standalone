@@ -25,11 +25,12 @@
     </modules>
 
     <properties>
-        <java.version>17</java.version>
+        <java.version>21</java.version>
         <mybatis-plus.version>3.5.7</mybatis-plus.version>
         <springdoc.version>2.5.0</springdoc.version>
-        <!-- Lombok 1.18.34（Spring Boot 3.3.5 管理）不支持 JDK 27，注解处理器会失效导致 getter/setter 不生成。
-             本机当前 JAVA_HOME 指向 JDK 27，升 Lombok 到 1.18.48（已支持 JDK 27）以恢复编译。 -->
+        <!-- 项目基线已切到 JDK 21（与部署镜像 maven:3.9-eclipse-temurin-21 / temurin 21-jre 对齐）。
+             Lombok 统一用 1.18.48：1.18.34 在新 JDK（23+，本机曾有 JDK 27 环境）上注解处理器会失效，
+             导致 getter/setter 不生成、全量编译失败；升到 1.18.48 后 21 与更新 JDK 都能编译。 -->
         <lombok.version>1.18.48</lombok.version>
     </properties>
 
@@ -109,30 +110,31 @@
             </plugin>
 
             <!-- 编译前先校验 JDK 版本。
-                 用 JDK 8 编译这个项目时，javac 只会报"需要 ')'""孤立的 case"这类
+                 用低版本 JDK 编译这个项目时，javac 只会报「需要 ')'」「孤立的 case」这类
                  语法错误，看起来像代码写错了；实际原因是 record / switch 表达式 /
-                 instanceof 模式匹配都是 Java 14–17 的语法。
-                 加这条规则，让人一眼看到"你需要 JDK 17"。 -->
+                 instanceof 模式匹配等新语法。
+                 项目基线为 JDK 21（与 Docker 镜像一致），加这条规则让人一眼看到"你需要 JDK 21"。 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <version>3.5.0</version>
                 <executions>
                     <execution>
-                        <id>enforce-jdk-17</id>
+                        <id>enforce-jdk-21</id>
                         <goals>
                             <goal>enforce</goal>
                         </goals>
                         <configuration>
                             <rules>
                                 <requireJavaVersion>
-                                    <version>[17,)</version>
+                                    <version>[21,)</version>
                                     <message>
-本项目需要 JDK 17 及以上。Maven 正在使用的 JDK 见上方 "mvn -version" 输出里的 Java version。
-请把 JAVA_HOME 指向 JDK 17 后重试：
-  Windows:  set JAVA_HOME=C:\Users\idmin\.jdks\jdk-17.0.2
-  Git Bash: export JAVA_HOME=/c/Users/idmin/.jdks/jdk-17.0.2
-或直接用仓库自带的 backend/mvn17.cmd（Windows）/ backend/mvn17.sh（Git Bash）。
+本项目需要 JDK 21 及以上（部署镜像已是 temurin 21）。Maven 正在使用的 JDK 见上方 "mvn -version" 输出里的 Java version。
+请把 JAVA_HOME 指向 JDK 21 后重试：
+  Windows:  set JAVA_HOME=C:/Users/idmin/.jdks/jdk-21
+  Git Bash: export JAVA_HOME=/c/Users/idmin/.jdks/jdk-21
+或直接用仓库自带的 backend/mvn21.cmd（Windows）/ backend/mvn21.sh（Git Bash）。
+
                                     </message>
                                 </requireJavaVersion>
                             </rules>

@@ -2,6 +2,7 @@ package com.chiyu.ops;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.chiyu.common.BizException;
+import com.chiyu.clinic.TriageService;
 import com.chiyu.domain.Appointment;
 import com.chiyu.domain.AppointmentLog;
 import com.chiyu.domain.Chair;
@@ -56,11 +57,12 @@ public class QueueService {
     private final DoctorMapper doctorMapper;
     private final ChairMapper chairMapper;
     private final MessageService messageService;
+    private final TriageService triageService;
 
     public QueueService(AppointmentMapper appointmentMapper, AppointmentLogMapper logMapper,
                         ClinicPatientMapper patientMapper, ClinicVisitMapper visitMapper,
                         DoctorMapper doctorMapper, ChairMapper chairMapper,
-                        MessageService messageService) {
+                        MessageService messageService, TriageService triageService) {
         this.appointmentMapper = appointmentMapper;
         this.logMapper = logMapper;
         this.patientMapper = patientMapper;
@@ -68,6 +70,7 @@ public class QueueService {
         this.doctorMapper = doctorMapper;
         this.chairMapper = chairMapper;
         this.messageService = messageService;
+        this.triageService = triageService;
     }
 
     /** 候诊屏条目 */
@@ -97,6 +100,11 @@ public class QueueService {
         if (appointment.getAppointDate() == null || !appointment.getAppointDate().isEqual(today)) {
             throw new BizException(400, "只能叫当天的预约号");
         }
+        // 已签到的患者走分诊队列叫号：号票只有一个来源，候诊屏与分诊页显示同一个号
+        ClinicVisit visit = todayVisit(appointmentId);
+        if (visit != null) {
+            return callByVisit(appointment, visit);
+        }
         int queueNo = appointment.getQueueNo() == null
                 ? allocate(today) : appointment.getQueueNo();
         if (appointment.getQueueNo() == null) {
@@ -115,6 +123,36 @@ public class QueueService {
         writeLog(appointment, "CALL", "叫号 " + queueNo + " 号");
         notifyQueue(appointment, queueNo);
         return view(appointment);
+    }
+
+    /**
+     * 已签到患者：叫号动作改由分诊队列执行（状态、叫号时间、过号次数都在就诊记录上），
+     * 这里只把号票回写到预约，保证候诊屏不出现「分诊页 5 号、屏幕上 3 号」。
+     */
+    private Map<String, Object> callByVisit(Appointment appointment, ClinicVisit visit) {
+        TriageService.TriageItem item = triageService.call(visit.getId());
+        int queueNo = item.queueNo() == null ? 0 : item.queueNo();
+        if (appointment.getQueueNo() == null || appointment.getQueueNo() != queueNo) {
+            appointment.setQueueNo(queueNo);
+            appointment.setUpdatedAt(LocalDateTime.now());
+            try {
+                appointmentMapper.updateById(appointment);
+            } catch (DuplicateKeyException e) {
+                // 号票来自就诊表，预约表重号只可能是历史号占位；不因回写失败回滚已完成的叫号
+                log.warn("叫号号票回写预约失败（不影响叫号）：预约 {}，{}", appointment.getId(), e.getMessage());
+            }
+        }
+        writeLog(appointment, "CALL", "叫号 " + queueNo + " 号（分诊队列）");
+        notifyQueue(appointment, queueNo);
+        return view(appointment);
+    }
+
+    private ClinicVisit todayVisit(Long appointmentId) {
+        return visitMapper.selectOne(new LambdaQueryWrapper<ClinicVisit>()
+                .eq(ClinicVisit::getAppointmentId, appointmentId)
+                .eq(ClinicVisit::getVisitDate, LocalDate.now())
+                .ne(ClinicVisit::getStatus, "CANCELLED")
+                .last("LIMIT 1"));
     }
 
     /**
@@ -170,6 +208,7 @@ public class QueueService {
 
         List<QueueEntry> entries = new ArrayList<>();
         int waiting = 0, called = 0;
+        ClinicVisit currentVisit = null;
         for (Appointment a : rows) {
             ClinicPatient p = resolvePatient(a);
             ClinicVisit v = visits.get(a.getId());
@@ -177,14 +216,26 @@ public class QueueService {
             if ("WAITING".equals(visitStatus)) {
                 waiting++;
             }
-            if (a.getQueueNo() != null) {
+            if ("CALLED".equals(visitStatus)) {
+                // R6-P0-4：分诊台直接叫号（/clinic/triage/call-next）不会写 appointment_log，
+                // 因此当前叫号必须优先从当日「叫号中」的就诊记录推导，而不是只看日志轨迹。
+                currentVisit = v;
+            }
+            // 已签到患者以分诊号为准，未签到才用预约号票
+            Integer queueNo = v != null && v.getQueueNo() != null ? v.getQueueNo() : a.getQueueNo();
+            if (queueNo != null) {
                 called++;
             }
-            entries.add(new QueueEntry(a.getId(), a.getQueueNo(),
+            entries.add(new QueueEntry(a.getId(), queueNo,
                     p == null ? a.getPatientName() : p.getName(),
                     p == null ? null : p.getChartNo(),
                     doctorName(a.getDoctorId()), chairLabel(a.getChairId()),
                     a.getAppointTime(), a.getStatus(), visitStatus));
+        }
+
+        Map<String, Object> current = currentFromVisit(currentVisit, rows);
+        if (current == null) {
+            current = currentCall(day);
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -192,14 +243,52 @@ public class QueueService {
         result.put("entries", entries);
         result.put("waiting", waiting);
         result.put("called", called);
-        result.put("current", currentCall(day));
+        result.put("current", current);
         return result;
     }
 
-    /** 当前叫号：当日最后一条 CALL 轨迹；轨迹缺失时返回 null，不猜号 */
+    /** 当前叫号：以「叫号中」的诊视为准（含分诊台直接叫号、预约叫号两条路径）。 */
+    private Map<String, Object> currentFromVisit(ClinicVisit visit, List<Appointment> rows) {
+        if (visit == null) {
+            return null;
+        }
+        Appointment appointment = visit.getAppointmentId() == null ? null
+                : rows.stream().filter(a -> visit.getAppointmentId().equals(a.getId()))
+                        .findFirst().orElseGet(() -> appointmentMapper.selectById(visit.getAppointmentId()));
+        Integer queueNo = visit.getQueueNo() != null ? visit.getQueueNo()
+                : (appointment == null ? null : appointment.getQueueNo());
+        Map<String, Object> current = new LinkedHashMap<>();
+        current.put("appointmentId", appointment != null ? appointment.getId() : visit.getAppointmentId());
+        current.put("visitId", visit.getId());
+        current.put("queueNo", queueNo);
+        ClinicPatient p = visit.getClinicPatientId() == null ? null
+                : patientMapper.selectById(visit.getClinicPatientId());
+        String patientName = p == null ? (appointment == null ? null : appointment.getPatientName()) : p.getName();
+        current.put("patientName", patientName);
+        String doctor = visit.getDoctorName() != null ? visit.getDoctorName()
+                : (appointment == null ? null : doctorName(appointment.getDoctorId()));
+        current.put("doctorName", doctor);
+        String chair = appointment != null ? chairLabel(appointment.getChairId())
+                : chairLabelForVisit(visit);
+        current.put("chairLabel", chair);
+        current.put("calledAt", visit.getCalledAt());
+        return current;
+    }
+
+    private String chairLabelForVisit(ClinicVisit visit) {
+        // 就诊记录本身不落椅位，未关联预约时只返回「未指定」，由前台按诊室安排
+        return chairLabel(null);
+    }
+
+    /**
+     * 当前叫号：当日最后一条 CALL 轨迹；轨迹缺失时返回 null，不猜号。
+     * P1-12：必须按 fromDate 过滤当日轨迹——原来取全局最后一条 CALL 再按预约日期过滤，
+     * 一旦之后有别的日期叫过号，当天已叫的号会被误判成「尚未开始叫号」。
+     */
     private Map<String, Object> currentCall(LocalDate day) {
         AppointmentLog last = logMapper.selectOne(new LambdaQueryWrapper<AppointmentLog>()
                 .eq(AppointmentLog::getAction, "CALL")
+                .eq(AppointmentLog::getFromDate, day)
                 .orderByDesc(AppointmentLog::getId)
                 .last("LIMIT 1"));
         if (last == null) {
@@ -233,7 +322,15 @@ public class QueueService {
                 .isNotNull(Appointment::getQueueNo)
                 .orderByDesc(Appointment::getQueueNo)
                 .last("LIMIT 1"));
-        return last == null || last.getQueueNo() == null ? 1 : last.getQueueNo() + 1;
+        int apptMax = last == null || last.getQueueNo() == null ? 0 : last.getQueueNo();
+        // 与分诊队列共用一套序列：已签到的号在 clinic_visit 上，取两者的较大值
+        ClinicVisit lastVisit = visitMapper.selectOne(new LambdaQueryWrapper<ClinicVisit>()
+                .eq(ClinicVisit::getVisitDate, day)
+                .isNotNull(ClinicVisit::getQueueNo)
+                .orderByDesc(ClinicVisit::getQueueNo)
+                .last("LIMIT 1"));
+        int visitMax = lastVisit == null || lastVisit.getQueueNo() == null ? 0 : lastVisit.getQueueNo();
+        return Math.max(apptMax, visitMax) + 1;
     }
 
     private Map<String, Object> view(Appointment appointment) {

@@ -1,8 +1,6 @@
 package com.chiyu.api;
 
 import com.chiyu.audit.Audited;
-import com.chiyu.auth.AuthContext;
-import com.chiyu.auth.AuthUser;
 import com.chiyu.auth.Perm;
 import com.chiyu.auth.RequiresPerm;
 import com.chiyu.common.R;
@@ -26,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import static com.chiyu.common.Operators.operator;
 
 /** 咨询与转介：在线咨询接待、转化建档、患者转介奖励。 */
 @Tag(name = "咨询与转介")
@@ -37,11 +36,6 @@ public class ConsultController {
 
     public ConsultController(ConsultService service) {
         this.service = service;
-    }
-
-    private String operator() {
-        AuthUser me = AuthContext.require();
-        return me.displayName() == null || me.displayName().isBlank() ? me.username() : me.displayName();
     }
 
     @RequiresPerm(Perm.CONSULT_VIEW)
@@ -134,3 +128,4 @@ public class ConsultController {
         return R.ok(service.retryReward(id, operator()));
     }
 }
+

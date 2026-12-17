@@ -2,6 +2,7 @@ package com.chiyu.ops;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.chiyu.common.BizException;
+import com.chiyu.common.Texts;
 import com.chiyu.domain.Appointment;
 import com.chiyu.domain.Bill;
 import com.chiyu.domain.ClinicPatient;
@@ -73,6 +74,35 @@ public class FollowUpService {
                 .orderByAsc(FollowUpTask::getDueDate, FollowUpTask::getId));
     }
 
+    /**
+     * 分页查询回访任务（R6-P1-14）：limit / page 在服务端生效并返回 total；
+     * limit 默认 20、范围 1–100，page 从 1 开始，越界直接 400 而非静默返回全部。
+     */
+    public Map<String, Object> tasksPage(String status, String channel, LocalDate from, LocalDate to,
+                                         Integer page, Integer limit) {
+        int p = page == null ? 1 : page;
+        int l = limit == null ? 20 : limit;
+        if (p < 1) {
+            throw new BizException(400, "page 必须大于等于 1，当前为 " + p);
+        }
+        if (l < 1 || l > 100) {
+            throw new BizException(400, "limit 取值范围 1–100，当前为 " + l);
+        }
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new BizException(400, "开始日期不能晚于结束日期（from=" + from + "，to=" + to + "）");
+        }
+        List<FollowUpTask> all = tasks(status, channel, from, to);
+        int total = all.size();
+        int offset = (p - 1) * l;
+        List<FollowUpTask> items = offset >= total ? List.of() : all.subList(offset, Math.min(offset + l, total));
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("items", items);
+        result.put("total", total);
+        result.put("page", p);
+        result.put("limit", l);
+        return result;
+    }
+
     /** 单条任务详情：结果、备注、完成时间都在这里，供前台回看 */
     public FollowUpTask detail(Long id) {
         FollowUpTask task = taskMapper.selectById(id);
@@ -90,13 +120,23 @@ public class FollowUpService {
                 .orderByAsc(FollowUpTask::getDueDate));
     }
 
+    /** P1-8：回访类型枚举，与前端下拉一致。 */
+    private static final Set<String> TYPES = Set.of("POSTOP", "RECALL", "PROJECT");
+
     @Transactional
     public FollowUpTask create(FollowUpCommand cmd) {
         ClinicPatient patient = mustPatient(cmd.clinicPatientId());
-        LocalDate due = cmd.dueDate() == null ? LocalDate.now() : cmd.dueDate();
-        String channel = normalizeChannel(cmd.channel());
+        // P1-8：项目名必填——规则引擎靠 projectKeyword 匹配，空项目名会让任务静默失效。
+        String projectName = OpsSupport.requireText(cmd.projectName(), "回访项目", 128);
         String type = OpsSupport.trimToNull(cmd.type()) == null ? "PROJECT" : cmd.type();
-        FollowUpTask task = newTask(patient, null, cmd.projectName(), due, type, channel,
+        if (!TYPES.contains(type)) {
+            throw new BizException(400, "回访类型只能是 POSTOP / RECALL / PROJECT");
+        }
+        // P1-7：到期日不允许过去；为空则默认今天。
+        LocalDate due = Texts.notPast(
+                cmd.dueDate() == null ? LocalDate.now() : cmd.dueDate(), "到期日期");
+        String channel = normalizeChannel(cmd.channel());
+        FollowUpTask task = newTask(patient, null, projectName, due, type, channel,
                 cmd.assignee(), cmd.remark(), null);
         taskMapper.insert(task);
         return task;

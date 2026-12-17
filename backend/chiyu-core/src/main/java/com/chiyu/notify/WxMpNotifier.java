@@ -62,14 +62,31 @@ public class WxMpNotifier implements Notifier {
 
     @Override
     public void notifyDailyReport(DailyReport report) {
+        deliver(report);
+    }
+
+    /**
+     * 推送日报并返回真实送达结果。页面必须据此显示「已送达 / 无接收人 / 未接入」，
+     * 不允许把"写了日志"当成"已推送"。
+     */
+    public PushOutcome deliver(DailyReport report) {
+        return deliver(report, report == null ? null : report.toText());
+    }
+
+    /**
+     * 推送日报（可指定最终发送文本）：运营在预览里编辑过的内容按编辑后文本发送，
+     * 归档由调用方负责，这里只保证推送内容与回执一致。
+     */
+    public PushOutcome deliver(DailyReport report, String textOverride) {
         // 日志永远留一份：出了"负责人说没收到"的争议，先看日志时间点
         fallback.notifyDailyReport(report);
-        if (!props.isEnabled() || report.tenantId() == null) {
-            return;
+        if (!props.isEnabled() || !props.configured() || report.tenantId() == null) {
+            return new PushOutcome("NO_CHANNEL", "未接入公众号，仅生成服务器日志", 0, 0, 0, 0);
         }
-        PushOutcome outcome = push(report);
+        PushOutcome outcome = push(report, textOverride);
         log.info("[WXMP-日报] 门店 {} {} 推送结果 {}：{}",
                 report.tenantId(), report.date(), outcome.status(), outcome.detail());
+        return outcome;
     }
 
     /**
@@ -78,6 +95,10 @@ public class WxMpNotifier implements Notifier {
      * 多个人绑同一门店是允许的（店长 + 老板），逐个发；只要有一个送达就算 OK。
      */
     public PushOutcome push(DailyReport report) {
+        return push(report, report.toText());
+    }
+
+    public PushOutcome push(DailyReport report, String textOverride) {
         Long tenantId = report.tenantId();
         List<WxMpFollower> followers = followerMapper.selectList(
                 new LambdaQueryWrapper<WxMpFollower>()
@@ -86,10 +107,10 @@ public class WxMpNotifier implements Notifier {
 
         if (followers.isEmpty()) {
             save(tenantId, java.time.LocalDate.parse(report.date()), "NOBIND", "该门店还没有负责人绑定公众号");
-            return new PushOutcome("NOBIND", "该门店还没有负责人绑定公众号");
+            return new PushOutcome("NOBIND", "该门店还没有负责人绑定公众号", 0, 0, 0, 0);
         }
 
-        String text = report.toText();
+        String text = textOverride != null && !textOverride.isBlank() ? textOverride : report.toText();
         LocalDateTime windowFrom = LocalDateTime.now().minusSeconds(props.getInteractWindowSeconds());
         int sent = 0;
         int expired = 0;
@@ -128,7 +149,7 @@ public class WxMpNotifier implements Notifier {
             status = "FAIL";
         }
         save(tenantId, java.time.LocalDate.parse(report.date()), status, detail);
-        return new PushOutcome(status, detail);
+        return new PushOutcome(status, detail, followers.size(), sent, expired, failed);
     }
 
     /** 是否今天已经成功送达过（避免定时任务与手动推送重复骚扰） */
@@ -183,6 +204,6 @@ public class WxMpNotifier implements Notifier {
     }
 
     /** 推送结果，供接口直接回显给运营，避免"点了没反馈" */
-    public record PushOutcome(String status, String detail) {
+    public record PushOutcome(String status, String detail, int followers, int sent, int expired, int failed) {
     }
 }

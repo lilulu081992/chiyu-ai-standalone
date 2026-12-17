@@ -109,6 +109,15 @@ public final class Perm {
     /** 治疗计划查看 / 维护（多阶段方案、分期收款核销） */
     public static final String CLINIC_PLAN_VIEW = "clinic:plan:view";
     public static final String CLINIC_PLAN_MANAGE = "clinic:plan:manage";
+    /** 处置单查看 / 维护（开单、完成、收费、作废） */
+    public static final String CLINIC_TREATMENT_VIEW = "clinic:treatment:view";
+    public static final String CLINIC_TREATMENT_MANAGE = "clinic:treatment:manage";
+    /** 分诊叫号查看 / 叫号与接诊操作 */
+    public static final String CLINIC_TRIAGE_VIEW = "clinic:triage:view";
+    public static final String CLINIC_TRIAGE_MANAGE = "clinic:triage:manage";
+    /** 会员等级查看 / 规则维护 */
+    public static final String CLINIC_MEMBER_VIEW = "clinic:member:view";
+    public static final String CLINIC_MEMBER_MANAGE = "clinic:member:manage";
 
     // ---- v7 门诊运营增强 ----
     /** 预约排班日历与预约列表 */
@@ -203,6 +212,13 @@ public final class Perm {
     public static final String IMAGING_VIEW = "imaging:view";
     /** 上传影像、维护标注、书写/定稿报告 */
     public static final String IMAGING_MANAGE = "imaging:manage";
+    /**
+     * v46 影像 AI 训练集导出。
+     * <p>
+     * 单独授权而不复用 {@link #IMAGING_MANAGE}：导出的快照会被带出门店，
+     * 属于「数据出域」动作，默认只授予平台管理员与门店管理员。
+     */
+    public static final String CLINIC_IMAGING_AI_EXPORT = "clinic:imaging:ai:export";
 
     // ---- v23 AI 报表助理 ----
     /** 右上角 AI 助理入口（各指标另按 finance/report/inventory 权限二次校验） */

@@ -129,9 +129,13 @@ public class CallController {
     @Operation(summary = "最近通话", description = "默认最近 20 通")
     @GetMapping("/sessions")
     public R<List<CallSession>> recent(@RequestParam(defaultValue = "20") int limit) {
+        // R6-P1-14：limit 越界（负数/超大值）直接 400，不再静默夹取成 1 条或 200 条
+        if (limit < 1 || limit > 200) {
+            throw new com.chiyu.common.BizException(400, "limit 取值范围 1–200，当前为 " + limit);
+        }
         return R.ok(sessionMapper.selectList(
                 new LambdaQueryWrapper<CallSession>()
                         .orderByDesc(CallSession::getStartTime)
-                        .last("LIMIT " + Math.min(Math.max(limit, 1), 200))));
+                        .last("LIMIT " + limit)));
     }
 }

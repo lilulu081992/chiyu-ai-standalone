@@ -1,5 +1,6 @@
 package com.chiyu.api;
 
+import com.chiyu.auth.AuthContext;
 import com.chiyu.auth.Perm;
 import com.chiyu.auth.RequiresPerm;
 import com.chiyu.common.R;
@@ -38,10 +39,20 @@ public class AccountController {
         this.accountService = accountService;
     }
 
-    @Operation(summary = "本门店账号列表")
+    @Operation(summary = "账号列表：平台看全平台，商户只看当前门店")
     @RequiresPerm(Perm.ACCOUNT_VIEW)
     @GetMapping
     public R<List<AccountView>> list() {
+        // R4-06：平台管理员无租户头时应看到全平台账号，而不是 500；
+        // 带租户头时按该门店筛选。商户账号强制只看当前授权门店。
+        boolean platform = AuthContext.get() != null && AuthContext.get().isPlatform();
+        if (platform) {
+            Long tenantId = TenantContext.get();
+            if (tenantId != null) {
+                return R.ok(accountService.listForTenant(tenantId));
+            }
+            return R.ok(accountService.search(null));
+        }
         return R.ok(accountService.listForTenant(TenantContext.require()));
     }
 

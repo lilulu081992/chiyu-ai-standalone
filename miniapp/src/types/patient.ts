@@ -231,8 +231,11 @@ export interface StaffWorkbenchKpi {
   date: string
   visits: number
   waiting: number
+  called?: number
   treating: number
   done: number
+  todayAppointments?: number
+  notArrived?: number
   newPatients: number
   records: number
   income: number

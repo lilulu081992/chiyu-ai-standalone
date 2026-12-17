@@ -1787,3 +1787,15 @@ INSERT IGNORE INTO sys_role_permission (id, role_code, perm_code) VALUES
 (@role_perm_base + 6, 'STAFF',          'clinic:voice:manage');
 
 SET FOREIGN_KEY_CHECKS = 1;
+
+
+-- -----------------------------------------------------------------------------
+-- v50. ui_pref：账号级界面偏好（教程进度 / 常用收藏 / 最近访问 / 主题密度）
+--     按 user_id 一人一条，JSON 整包保存，换设备登录可恢复。
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `ui_pref` (
+  `user_id`    BIGINT      NOT NULL COMMENT '账号ID',
+  `prefs_json` MEDIUMTEXT  NOT NULL COMMENT '偏好JSON',
+  `updated_at` DATETIME    DEFAULT NULL COMMENT '更新时间',
+  PRIMARY KEY (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='账号界面偏好';

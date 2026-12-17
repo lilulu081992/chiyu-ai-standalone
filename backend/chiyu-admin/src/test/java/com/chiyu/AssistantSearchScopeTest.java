@@ -6,7 +6,6 @@ import com.chiyu.assistant.LlmClient;
 import com.chiyu.auth.AuthContext;
 import com.chiyu.auth.AuthUser;
 import com.chiyu.auth.RoleCode;
-import com.chiyu.common.BizException;
 import com.chiyu.common.tenant.TenantContext;
 import com.chiyu.domain.ClinicPatient;
 import com.chiyu.dto.AssistantCommands.QueryCommand;
@@ -28,7 +27,6 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 

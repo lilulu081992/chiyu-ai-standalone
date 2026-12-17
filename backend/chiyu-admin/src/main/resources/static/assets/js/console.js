@@ -82,7 +82,8 @@
     }
   }
 
-  async function sendRequest(path, o, method) {
+  async function sendRequest(path, o, method, attempt) {
+    const tryNo = attempt || 0;
     const headers = { 'Content-Type': 'application/json' };
     if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
     const tenant = o.tenant !== undefined ? o.tenant : state.tenantId;
@@ -96,7 +97,21 @@
         body: o.body ? JSON.stringify(o.body) : undefined,
       });
     } catch (e) {
-      throw new Error('无法连接后端服务，请确认服务已启动（' + (API || '同域') + '）');
+      // R6-P2-15：读请求遇到网络抖动自动重试 2 次（退避 300ms / 700ms），仍失败给可操作提示
+      if (method === 'GET' && tryNo < 2) {
+        await new Promise(function (r) { setTimeout(r, tryNo === 0 ? 300 : 700); });
+        return sendRequest(path, o, method, tryNo + 1);
+      }
+      throw new Error('无法连接后端服务，请检查网络后点击重试（' + (API || '同域') + '）');
+    }
+
+    // 502/503/504 网关抖动：读请求自动重试，写请求不自动重发避免重复提交
+    if (method === 'GET' && (res.status === 502 || res.status === 503 || res.status === 504)) {
+      if (tryNo < 2) {
+        await new Promise(function (r) { setTimeout(r, tryNo === 0 ? 400 : 900); });
+        return sendRequest(path, o, method, tryNo + 1);
+      }
+      throw new Error('服务暂时不可用（HTTP ' + res.status + '），已自动重试 2 次仍未成功，请稍后点击重试');
     }
 
     // 滑动会话：后端在令牌快过期时会续签一张，放在响应头里，这里直接替换本地令牌。
@@ -138,11 +153,16 @@
    * 错误处理与 api() 保持一致：401 视为会话失效直接回登录页。
    */
   async function uploadApi(path, formData) {
+    // P2-6：上传此前绕过了 writeLock，连点会重复提交；这里与 api() 收口到同一套防重逻辑。
+    const key = 'POST ' + path;
+    if (writeLock[key]) throw new Error('上传正在处理中，请勿重复提交');
+    writeLock[key] = true;
     state.pending = (state.pending || 0) + 1;
     try {
       return await uploadApiInner(path, formData);
     } finally {
       state.pending = Math.max(0, (state.pending || 1) - 1);
+      setTimeout(function () { delete writeLock[key]; }, WRITE_COOLDOWN_MS);
     }
   }
 
@@ -155,6 +175,12 @@
       res = await fetch(API + path, { method: 'POST', headers: headers, body: formData });
     } catch (e) {
       throw new Error('无法连接后端服务，请确认服务已启动');
+    }
+    // P2-6：上传此前忽略 X-Refresh-Token，长时间开着页面传附件/影像时令牌滑动续签失效。
+    var refreshed = res.headers.get('X-Refresh-Token');
+    if (refreshed) {
+      state.token = refreshed;
+      localStorage.setItem(TOKEN_KEY, refreshed);
     }
     if (res.status === 401) {
       clearSession();
@@ -246,10 +272,37 @@
     return '¥' + Number(v).toLocaleString('zh-CN');
   }
 
-  function banner(type, text) {
+  var uxBannerActions = [];
+  window.__uxBannerAct = function (i) {
+    var fn = uxBannerActions[i];
+    if (typeof fn === 'function') { fn(); }
+  };
+  function banner(type, text, opts) {
     const slot = document.getElementById('bannerSlot');
-    if (!text) { slot.innerHTML = ''; return; }
-    slot.innerHTML = '<div class="banner banner-' + type + '">' + esc(text) + '</div>';
+    if (!slot) return;
+    if (!text) {
+      slot.innerHTML = '';
+      slot.setAttribute('aria-live', 'polite');
+      uxBannerActions = [];
+      return;
+    }
+    const o = opts || {};
+    const isAlert = type === 'danger' || type === 'warn';
+    slot.setAttribute('aria-live', isAlert ? 'assertive' : 'polite');
+    slot.setAttribute('role', isAlert ? 'alert' : 'status');
+    uxBannerActions = [];
+    let acts = '';
+    const addAct = function (label, fn) {
+      const idx = uxBannerActions.length;
+      uxBannerActions.push(fn);
+      acts += '<button type="button" onclick="__uxBannerAct(' + idx + ')">' + esc(label) + '</button>';
+    };
+    if (o.actionLabel && typeof o.onAction === 'function') addAct(o.actionLabel, o.onAction);
+    if (o.retryFn) addAct('重试', o.retryFn);
+    if (o.secondLabel && typeof o.secondAction === 'function') addAct(o.secondLabel, o.secondAction);
+    if (o.closable !== false && !isAlert) addAct('关闭', function () { banner('info', ''); });
+    slot.innerHTML = '<div class="banner banner-' + type + '"><div class="banner-text">' + esc(text) + '</div>'
+      + (acts ? '<div class="banner-actions">' + acts + '</div>' : '') + '</div>';
   }
 
   function statusTag(text) {
@@ -283,6 +336,17 @@
     const box = document.getElementById('loginError');
     if (message) { box.textContent = message; box.style.display = 'block'; }
     else { box.style.display = 'none'; }
+    // 演示账号只在本地开发或显式 ?demo=1 时展示；正式域名上不暴露任何初始口令。
+    const demo = document.getElementById('demoAccounts');
+    if (demo) {
+      const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+      const forced = new URLSearchParams(location.search).get('demo') === '1';
+      demo.style.display = (local || forced) ? '' : 'none';
+    }
+    // 官网「用体验账号进入」：带 ?demo=1 打开时自动带入体验账号
+    if (new URLSearchParams(location.search).get('demo') === '1' && !state.token && window.demoLogin) {
+      window.demoLogin();
+    }
   }
 
   function clearSession() {
@@ -298,13 +362,28 @@
 
   var fp = { account: '', ticket: '', timer: null };
 
-  window.openForgot = function () {
+  window.openForgot = async function () {
     var accountBox = document.getElementById('fpAccount');
     if (!accountBox.value) {
       accountBox.value = document.getElementById('username').value.trim();
     }
     fpReset();
     document.getElementById('fpMask').classList.add('open');
+    // P1-20：打开弹窗即判定短信通道。不可用直接显示替代方案，不让用户填完账号才发现走不通。
+    try {
+      var st = await api('/api/v1/auth/forgot-password/status', { tenant: null });
+      if (st && st.smsReady === false) {
+        document.getElementById('fpSteps').style.display = 'none';
+        document.getElementById('fpStep1').style.display = 'none';
+        document.getElementById('fpStep2').style.display = 'none';
+        document.getElementById('fpStep3').style.display = 'none';
+        document.getElementById('fpUnavailable').style.display = 'block';
+        return;
+      }
+    } catch (e) { /* 状态接口异常时不阻断，退回原流程由 fpStart 再判一次 */ }
+    document.getElementById('fpUnavailable').style.display = 'none';
+    document.getElementById('fpSteps').style.display = '';
+    fpStep(1);
     accountBox.focus();
   };
 
@@ -529,26 +608,7 @@
           password: document.getElementById('password').value,
         },
       });
-      state.token = data.token;
-      localStorage.setItem(TOKEN_KEY, data.token);
-      state.me = data;
-      // 每次重新登录都回到默认页、菜单默认全收起；刷新页面才保留原状态
-      localStorage.removeItem(PAGE_KEY);
-      localStorage.removeItem(NAV_GROUP_KEY);
-      state.currentPage = 'merchants';
-      // 默认选中第一家门店：客户最常见的场景就是只有一家
-      const first = data.tenants && data.tenants[0];
-      state.tenantId = first ? String(first.id) : null;
-      if (state.tenantId) localStorage.setItem(TENANT_KEY, state.tenantId);
-
-      document.getElementById('loginView').style.display = 'none';
-      document.getElementById('appView').style.display = 'flex';
-      await refreshMe();
-      enterShell();
-
-      if (data.mustChangePassword) {
-        forceChangePassword();
-      }
+      await applyLogin(data);
     } catch (e) {
       err.textContent = e.message;
       err.style.display = 'block';
@@ -557,6 +617,50 @@
       btn.textContent = '登录';
     }
     return false;
+  };
+
+  /** 登录成功后的统一落点：账号密码登录与官网体验登录共用 */
+  async function applyLogin(data) {
+    state.token = data.token;
+    localStorage.setItem(TOKEN_KEY, data.token);
+    state.me = data;
+    // 每次重新登录都回到默认页、菜单默认全收起；刷新页面才保留原状态
+    localStorage.removeItem(PAGE_KEY);
+    localStorage.removeItem(NAV_GROUP_KEY);
+    state.currentPage = 'merchants';
+    // 默认选中第一家门店：客户最常见的场景就是只有一家
+    const first = data.tenants && data.tenants[0];
+    state.tenantId = first ? String(first.id) : null;
+    if (state.tenantId) localStorage.setItem(TENANT_KEY, state.tenantId);
+
+    document.getElementById('loginView').style.display = 'none';
+    document.getElementById('appView').style.display = 'flex';
+    await refreshMe();
+    if (window.uxLoadPrefs) { try { await window.uxLoadPrefs(); } catch (e) { /* 偏好失败不挡登录 */ } }
+    enterShell();
+
+    if (data.mustChangePassword) {
+      forceChangePassword();
+    }
+  }
+
+  /**
+   * 官网「在线体验」入口：带着 ?demo=1 打开后台时，直接用体验账号进入，不需要顾客输入账号密码。
+   * 体验账号的密码由平台维护，登录后也不能修改；多人同时体验互不影响。
+   */
+  window.demoLogin = async function () {
+    var err = document.getElementById('loginError');
+    // 只自动进入一次：之后的退出登录、登录过期不再被这个参数拉回来
+    if (history.replaceState) history.replaceState(null, '', location.pathname + location.hash);
+    try {
+      var data = await api('/api/v1/auth/demo-login', { method: 'POST', tenant: null });
+      await applyLogin(data);
+      if (window.uxToast) window.uxToast('已用体验账号进入，可以随意体验');
+      return true;
+    } catch (e) {
+      if (err) { err.textContent = '体验账号暂时无法进入：' + (e.message || '') + '。也可以用账号密码手动登录。'; err.style.display = 'block'; }
+      return false;
+    }
   };
 
   window.logout = function (skipConfirm) {
@@ -571,6 +675,10 @@
       }).catch(function () {});
     }
     clearSession();
+    // R7-P1-3：退出登录即清除本机的建档草稿（共用前台电脑场景）
+    if (window.uxPatientDraftClear) {
+      try { window.uxPatientDraftClear(); } catch (e) { /* ignore */ }
+    }
     location.reload();
   };
 
@@ -909,6 +1017,39 @@
     state.aiUsageMonth = '';
     state.detailMerchantId = null;
     state.loading = {};
+    // P1-16：以下缓存此前未清——切店后椅位下拉、价目表、模板列表会残留上一家门店数据。
+    if (typeof SCHED !== 'undefined' && SCHED) {
+      SCHED.chairs = [];
+      SCHED.chairView = null;
+      SCHED.appts = [];
+      SCHED.monthAppts = [];
+      SCHED.shifts = [];
+      SCHED.cal = [];
+      SCHED.templates = [];
+    }
+    if (state.chargeItems !== undefined) state.chargeItems = null;
+    if (typeof TPL !== 'undefined' && TPL) {
+      TPL.charges = [];
+      TPL.combos = [];
+      TPL.prints = [];
+      TPL.comboLines = [];
+    }
+    // AI 对话历史里带着上一家门店的报表图，切店后必须清空，否则老板会把两家店的数据混着看。
+    var aiChat = document.getElementById('aiChat');
+    if (aiChat) {
+      aiChat.innerHTML = '<div class="ai-empty">已切换门店，输入问题开始新的分析</div>';
+      aiChat.scrollTop = 0;
+    }
+    if (typeof AI !== 'undefined' && AI) {
+      AI.last = null;
+      AI.view = 'chart';
+      AI.loading = false;
+      // P1-15：Key 状态与推荐问题按门店缓存，切店后强制重新拉取。
+      AI.hintsLoaded = false;
+      AI.llm = null;
+      var aiHints = document.getElementById('aiHints');
+      if (aiHints) aiHints.innerHTML = '';
+    }
   }
 
   function showStoreMask(name) {
@@ -1051,6 +1192,9 @@
     if (page === 'voice') loadVoice();
     if (page === 'consents') loadConsents();
     if (page === 'plans') loadPlans();
+    if (page === 'treatments') loadTreatmentOrders();
+    if (page === 'triage') loadTriage();
+    if (page === 'members') loadMembers();
     if (page === 'bills') loadBills();
     if (page === 'schedule') loadSchedule();
     if (page === 'followups') loadFollowups();
@@ -1063,6 +1207,7 @@
       window.scrollTo(0, 0);
     }
     syncDatePlaceholders();
+    if (window.uxOnPage) { window.uxOnPage(page, options); }
   };
 
   // ==================== 商户列表 ====================
@@ -1433,9 +1578,16 @@
     const rows = await api('/api/v1/admin/subscription-invoices?month=' + encodeURIComponent(month),
       { tenant: null });
     document.getElementById('invoiceBody').innerHTML = (rows || []).map(function (i) {
-      const action = i.status === 'PAID'
-        ? '<span class="tag tag-green">已支付</span>'
-        : '<button class="btn btn-ghost btn-sm" onclick="markInvoicePaid(' + i.id + ')">标记已支付</button>';
+      let action = '';
+      if (i.status === 'PAID') {
+        action = '<span class="tag tag-green">已支付</span>'
+          + ' <button class="btn btn-ghost btn-sm" onclick="voidInvoice(' + i.id + ')">红冲</button>';
+      } else if (i.status === 'VOID') {
+        action = '<span class="tag tag-red">已作废</span>';
+      } else {
+        action = '<button class="btn btn-ghost btn-sm" onclick="markInvoicePaid(' + i.id + ')">标记已支付</button>'
+          + ' <button class="btn btn-danger btn-sm" onclick="voidInvoice(' + i.id + ')">作废</button>';
+      }
       return '<tr><td><b>' + esc(i.storeName || '—') + '</b></td>'
         + '<td>' + esc(i.invoiceMonth) + '</td>'
         + '<td>' + money(i.monthlyFee) + '</td><td>' + money(i.aiFee) + '</td>'
@@ -1462,6 +1614,20 @@
     try {
       await api('/api/v1/admin/subscription-invoices/' + id + '/paid', { method: 'POST', tenant: null });
       banner('info', '账单已标记支付，逾期暂停的 AI 将自动恢复');
+      await loadAiUsage(true);
+    } catch (e) {
+      banner('error', e.message);
+    }
+  };
+
+  window.voidInvoice = async function (id) {
+    const reason = prompt('作废/红冲原因（必填）');
+    if (reason === null) return;
+    if (!reason.trim()) { banner('error', '请填写作废原因'); return; }
+    try {
+      await api('/api/v1/admin/subscription-invoices/' + id + '/void?reason=' + encodeURIComponent(reason.trim()),
+        { method: 'POST', tenant: null });
+      banner('info', '账单已作废/红冲');
       await loadAiUsage(true);
     } catch (e) {
       banner('error', e.message);
@@ -1595,11 +1761,25 @@
       document.getElementById('storeInfo').innerHTML = '<div class="empty">请先在右上角选择门店</div>';
       return;
     }
+    // 首屏：先铺骨架，避免接口很快也看起来像"点了没反应"
+    const grid = document.getElementById('monthGrid');
+    const meta = document.getElementById('monthMeta');
+    if (grid && !grid.dataset.loaded && !grid.querySelector('.usage-card')) {
+      grid.innerHTML = '<div class="ux-skeleton ux-skeleton-card"></div>'.repeat(4);
+    }
+    if (meta) meta.innerHTML = '<span class="ux-meta-chip">正在同步本月经营数据…</span>';
     try {
-      const store = await api('/api/v1/store');
       const tenantBrief = (state.me.tenants || []).filter(function (t) { return sameTenant(t.id, state.tenantId); })[0] || {};
-      renderStoreInfo(store, tenantBrief);
+      // 并行发起：之前 7 个接口串行 await，登录后首屏被硬生生拖到数秒
+      const storeP = api('/api/v1/store');
+      const usageP = api('/api/v1/ops/usage').catch(function () { return null; });
+      const metricsP = api('/api/v1/ops/overview-metrics').catch(function () { return null; });
+      const dailyP = api('/api/v1/ops/report/daily').catch(function (e) { return { __error: e }; });
+      const financeP = loadStoreFinance();
+      const wxP = renderWxMpBar();
 
+      const store = await storeP;
+      renderStoreInfo(store, tenantBrief);
       if (!tenantBrief.serviceUsable) {
         banner('danger', '该门店服务不可用（' + (tenantBrief.statusText || '未配置') + '）。'
           + '系统已把来电回落到门店原号码，续费后可恢复智能接听。');
@@ -1607,31 +1787,26 @@
         banner('info', '');
       }
 
-      // 电话用量：本月运营卡片底部的一行小字。
-      // 单独 try，接口挂了也不该让"这个月来了多少人"整块看不见
-      let usage = null;
-      try {
-        usage = await api('/api/v1/ops/usage');
-      } catch (e) {
-        usage = null;
-      }
+      const usage = await usageP;
+      const metrics = await metricsP;
+      renderOverviewMetrics(metrics, usage);
 
-      // 本月运营（到店 / 复诊 / 预约 / 收费）
-      loadStoreMonthly(usage);
+      renderTransferBox(store);
 
-      // 套餐与结算（付费 / 结算信息）
-      loadStoreFinance();
-
-      // 日报
-      try {
-        const rep = await api('/api/v1/ops/report/daily');
+      const rep = await dailyP;
+      if (rep && rep.__error) {
+        document.getElementById('reportBody').textContent = rep.__error.message || '日报加载失败';
+      } else if (rep) {
         document.getElementById('reportDate').textContent = rep.date || '';
         const lines = [];
         lines.push('<div style="display:flex;justify-content:space-between"><span>来电</span><b>' + rep.totalCalls + ' 通</b></div>');
         lines.push('<div style="display:flex;justify-content:space-between;margin-top:8px"><span>AI 接听</span><b>'
           + rep.aiHandledCalls + ' 通（' + rep.answerRate + '%）</b></div>');
-        lines.push('<div style="display:flex;justify-content:space-between;margin-top:8px"><span>预约</span><b>'
+        lines.push('<div style="display:flex;justify-content:space-between;margin-top:8px"><span>今日预约</span><b>'
           + rep.appointments + ' 个</b></div>');
+        lines.push('<div style="display:flex;justify-content:space-between;margin-top:8px"><span>其中已到店 / 未到店</span><b>'
+          + (rep.arrivedAppointments || 0) + ' / ' + (rep.notArrivedAppointments || 0)
+          + '（到诊率 ' + (rep.arrivalRate || 0) + '%）</b></div>');
         lines.push('<div style="display:flex;justify-content:space-between;margin-top:8px"><span>转人工</span><b>'
           + rep.transfers + ' 通</b></div>');
         (rep.highlights || []).forEach(function (h) {
@@ -1639,17 +1814,129 @@
             + esc(h) + '</div>');
         });
         document.getElementById('reportBody').innerHTML = lines.join('');
-      } catch (e) {
-        document.getElementById('reportBody').textContent = e.message;
       }
 
-      // 日报接收人状态：让"推送了但没人收到"一眼可查
-      renderWxMpBar();
-
-      renderTransferBox(store);
+      await Promise.all([financeP, wxP]);
+      if (window.uxRefreshTodos) window.uxRefreshTodos();
     } catch (e) {
-      banner('danger', e.message);
+      banner('danger', (e && e.message) || '概览加载失败', {
+        actionLabel: '重试', onAction: function () { loadOverview(true); }
+      });
     }
+  }
+
+  function uxDelta(cur, prev, isPercentPoint) {
+    if (prev === null || prev === undefined || prev === 0 || cur === null || cur === undefined) {
+      // R7-P2-14：没有上月数据时说明原因，而不是留一排看不懂的破折号
+      return '<span class="ux-cmp flat" title="上月同期没有可对比的数据（新店或上月无业务），累计一个月后这里会显示环比">较上月 —</span>';
+    }
+    const diff = Number(cur) - Number(prev);
+    if (isPercentPoint) {
+      const sign = diff > 0 ? '+' : '';
+      const cls = diff > 0 ? 'up' : (diff < 0 ? 'down' : 'flat');
+      return '<span class="ux-cmp ' + cls + '" title="较上月 ' + sign + diff.toFixed(2) + ' 个百分点">较上月 '
+        + (diff > 0 ? '↑' : (diff < 0 ? '↓' : '→')) + ' ' + sign + diff.toFixed(2) + 'pp</span>';
+    }
+    const pct = diff / Math.abs(Number(prev)) * 100;
+    const sign = pct > 0 ? '+' : '';
+    const cls = pct > 0 ? 'up' : (pct < 0 ? 'down' : 'flat');
+    return '<span class="ux-cmp ' + cls + '" title="上月 ' + prev + '，本月 ' + cur + '">较上月 '
+      + (pct > 0 ? '↑' : (pct < 0 ? '↓' : '→')) + ' ' + sign + pct.toFixed(1) + '%</span>';
+  }
+
+  function uxMonthMeta(m) {
+    const t = m && m.updatedAt ? String(m.updatedAt).replace('T', ' ').substring(11, 19) : new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    return '<span class="ux-meta-chip">数据更新于 ' + esc(t) + '</span>'
+      + '<span class="ux-meta-chip">当前门店：' + esc(m && m.storeName ? m.storeName : currentTenantName()) + '</span>'
+      + '<button type="button" class="ux-meta-link" onclick="uxShowCaliber()">指标口径说明</button>';
+  }
+
+  // R7-P2-8：口径说明给老板看，不展示程序字段名
+  var UX_CALIBER_LABELS = {
+    visitPatients: '就诊人数', visitTimes: '就诊人次', firstVisitPatients: '初诊人数',
+    revisitPatients: '复诊人数', revisitRate: '复诊率', appointmentCount: '预约数',
+    arrivalRate: '预约到诊率', billCount: '账单笔数', paidBillCount: '已收款账单数',
+    received: '实收', net: '实收', receivable: '应收', outstanding: '欠费', avgTicket: '客单价',
+    snapshotUsage: '月用量快照', updatedAt: '更新时间'
+  };
+  window.uxShowCaliber = function () {
+    const cal = (state.overviewMetrics && state.overviewMetrics.caliber) || {};
+    const rows = Object.keys(cal).map(function (k) {
+      const text = UX_CALIBER_LABELS[k] ? String(cal[k]).replace(/^[^：:=]{1,12}[：:]\s*/, '') : String(cal[k]);
+      return '<div><b>' + esc(UX_CALIBER_LABELS[k] || '') + '</b>'
+        + (UX_CALIBER_LABELS[k] ? '：' : '') + esc(text) + '</div>';
+    }).join('');
+    openModal('指标口径说明',
+      '<div class="field-hint" style="margin-bottom:8px">同一口径同时用于门店概览、对账报表本月 KPI 与 AI 助理，三处数字同源。</div>'
+      + '<div class="ux-caliber-box">' + (rows || '暂无口径说明') + '</div>',
+      '<button class="btn btn-primary" onclick="closeModal()">知道了</button>');
+  };
+
+  function renderOverviewMetrics(m, usage) {
+    const grid = document.getElementById('monthGrid');
+    const extra = document.getElementById('monthExtra');
+    const meta = document.getElementById('monthMeta');
+    const more = document.getElementById('monthMore');
+    if (!m || !m.current) {
+      // 接口不可用时退回旧接口，至少不让首屏空白
+      loadStoreMonthly(usage);
+      return;
+    }
+    state.overviewMetrics = m;
+    const cur = m.current;
+    const prev = m.previousMonth || {};
+    const lastYear = m.lastYearSameMonth || {};
+    const fin = cur.money || null;
+    const finPrev = prev.money || null;
+    const finLast = lastYear.money || null;
+    document.getElementById('monthLabel').textContent = cur.month || m.month || '';
+    if (more) more.innerHTML = '<span class="ux-meta-chip">较上月同期</span>';
+    if (meta) meta.innerHTML = uxMonthMeta(m);
+
+    const cards = [
+      monthCardRich('就诊人数', numOr0(cur.visitPatients), '人',
+        '当月共 ' + numOr0(cur.visitTimes) + ' 人次 · ' + uxDelta(cur.visitPatients, prev.visitPatients)),
+      monthCardRich('复诊人数', numOr0(cur.revisitPatients), '人',
+        (cur.revisitRate === null || cur.revisitRate === undefined ? '当月暂无就诊' : '复诊率 ' + cur.revisitRate + '%')
+        + ' · ' + uxDelta(cur.revisitPatients, prev.revisitPatients)),
+      monthCardRich('预约人数', numOr0(cur.appointmentPatients), '人',
+        numOr0(cur.appointmentCount) + ' 个预约'
+        + (cur.arrivalRate === null || cur.arrivalRate === undefined ? '' : ' · 到诊 ' + numOr0(cur.arrivedAppointments) + '（' + cur.arrivalRate + '%）')
+        + ' · ' + uxDelta(cur.appointmentPatients, prev.appointmentPatients))
+    ];
+    if (fin) {
+      cards.push(monthCardRich('本期实收', money(fin.received), '',
+        '客单价 ' + money(fin.avgTicket) + ' · ' + uxDelta(fin.received, finPrev && finPrev.received)));
+    } else {
+      cards.push(monthCardRich('初诊人数', numOr0(cur.firstVisitPatients), '人',
+        '当月首次到店 · ' + uxDelta(cur.firstVisitPatients, prev.firstVisitPatients)));
+    }
+    grid.dataset.loaded = '1';
+    grid.innerHTML = cards.join('');
+
+    const bits = [];
+    if (fin) {
+      bits.push('初诊 ' + numOr0(cur.firstVisitPatients) + ' 人');
+      bits.push('应收 ' + money(fin.receivable));
+      bits.push('欠费 ' + money(fin.outstanding));
+      bits.push('账单 ' + numOr0(cur.billCount) + ' 笔');
+      bits.push('复诊率 ' + (cur.revisitRate == null ? '—' : cur.revisitRate + '%') + '（上月 ' + (prev.revisitRate == null ? '—' : prev.revisitRate + '%') + '，去年同月 ' + (lastYear.revisitRate == null ? '—' : lastYear.revisitRate + '%') + '）');
+      if (finLast) bits.push('去年同月实收 ' + money(finLast.received));
+    } else {
+      bits.push('初诊 ' + numOr0(cur.firstVisitPatients) + ' 人');
+      bits.push('预约到诊 ' + numOr0(cur.arrivedAppointments) + ' 人');
+    }
+    // 保留 month-card 的副文案纯文本样式：把比较 chip 渲染在下方独立行
+    // R7-P0-2：这里的每个 bit 都会经过 esc()，HTML 片段不能混进 bits，只能在转义之后单独拼接
+    var bitsHtml = bits.map(function (b) { return esc(b); }).join('<i>·</i>');
+    if (fin) bitsHtml += '<i>·</i>' + uxDelta(cur.billCount, prev.billCount);
+    extra.innerHTML = '<div class="month-bits">' + bitsHtml + '</div>'
+      + usageLine(usage)
+      + '<div class="ux-metric-meta" style="margin:8px 0 0">'
+      + '<span class="ux-meta-chip">数据范围：本门店全量（' + esc(m.storeName || currentTenantName()) + '）</span>'
+      + '<span class="ux-meta-chip">口径：见「指标口径说明」· AI 助理与对账报表同源</span>'
+      + '<button type="button" class="ux-meta-link" onclick="uxShowCaliber()">查看口径</button>'
+      + '</div>';
   }
 
   /** 概览页刷新：与今日工作同一套按钮 loading，避免"点了没反应" */
@@ -1687,17 +1974,33 @@
   }
 
   function monthCard(k, v, unit, sub) {
+    return monthCardRich(k, v, unit, sub ? esc(sub) : '');
+  }
+
+  function monthCardRich(k, v, unit, subHtml) {
     return '<div class="usage-card"><div class="k">' + esc(k) + '</div>'
       + '<div class="v">' + esc(v === undefined || v === null || v === '' ? '0' : v)
       + (unit ? '<span class="unit">' + esc(unit) + '</span>' : '') + '</div>'
-      + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '')
+      + (subHtml ? '<div class="sub">' + subHtml + '</div>' : '')
       + '</div>';
   }
 
   function usageLine(usage) {
     if (!usage) { return ''; }
-    return '<div class="month-bits muted">电话：本月来电 ' + numOr0(usage.callCount) + ' 通 · AI 独立处理 '
-      + numOr0(usage.aiHandledCount) + ' 通 · 转人工 ' + numOr0(usage.transferCount) + ' 通</div>';
+    const month = usage.statMonth || '';
+    const updated = usage.updatedAt ? String(usage.updatedAt).replace('T', ' ').substring(0, 16) : '';
+    const hasData = Number(usage.callCount || 0) + Number(usage.aiHandledCount || 0)
+      + Number(usage.appointmentCount || 0) + Number(usage.transferCount || 0) > 0;
+    // R6-P0-2：月用量是 T+1 快照（按日汇总，次日更新），必须标注数据截至时间与月份，
+    // 不能和实时经营指标并排展示却不说明口径差异
+    const snap = !hasData
+      ? '<span class="ux-meta-chip" style="color:var(--text-sub)">' + esc(month || '本月') + ' 用量快照：暂无数据（T+1 更新）</span>'
+      : '<span class="ux-meta-chip" style="color:var(--text-sub)">用量快照（T+1，非实时'
+        + (updated ? ' · 数据截至 ' + esc(updated) : ' · 数据截至次日更新') + '）</span>';
+    return '<div class="month-bits muted">' + snap + ' 电话：' + esc(month || '本月') + ' 来电 '
+      + numOr0(usage.callCount) + ' 通 · AI 独立处理 ' + numOr0(usage.aiHandledCount)
+      + ' 通 · 转人工 ' + numOr0(usage.transferCount) + ' 通'
+      + (usage.durationSec ? ' · 时长 ' + Math.round(Number(usage.durationSec) / 60) + ' 分钟' : '') + '</div>';
   }
 
   function renderMonth(grid, m, usage) {
@@ -1819,8 +2122,11 @@
 
     document.getElementById('planBox').innerHTML =
       finRow('套餐', esc(sub.skuName || sub.skuCode || '未订阅'))
-      + finRow('月费', esc(money(sub.monthlyFee))
+      +       finRow('AI 套餐月费', esc(money(sub.aiPlanMonthlyFee != null ? sub.aiPlanMonthlyFee : sub.monthlyFee))
         + ' <span style="font-weight:400;color:var(--text-sub);font-size:11.5px">/月</span>')
+      + (Number(sub.systemMonthlyFee || 0) > 0
+        ? '<div class="field-hint" style="font-size:11px">门店系统月费（旧合同口径）' + esc(money(sub.systemMonthlyFee))
+          + '/月，不参与当前订阅出账</div>' : '')
       + '<div style="margin-top:12px">' + bar + '</div>'
       + (overage > 0
         ? '<div style="margin-top:8px;font-size:12px;color:var(--warning)">超量 ' + overage + ' 分钟，'
@@ -1841,17 +2147,18 @@
    */
   function renderBill(bill, invoice, sub) {
     const hasInvoice = !!invoice;
-    const monthFee = hasInvoice ? invoice.monthlyFee : sub.monthlyFee;
+    const planFee = sub.aiPlanMonthlyFee != null ? sub.aiPlanMonthlyFee : sub.monthlyFee;
+    const monthFee = hasInvoice ? invoice.monthlyFee : planFee;
     const aiFee = hasInvoice ? invoice.aiFee : sub.aiOverageAmount;
     const total = hasInvoice ? invoice.totalAmount
-      : Number(sub.monthlyFee || 0) + Number(sub.aiOverageAmount || 0);
+      : Number(planFee || 0) + Number(sub.aiOverageAmount || 0);
 
     document.getElementById('billMore').innerHTML = hasInvoice
       ? '账期 ' + esc(invoice.invoiceMonth) + ' · ' + statusTag(invoice.statusText || invoice.status || '')
       : '<span style="color:var(--text-sub)">本期未出账</span>';
 
     let html = finRow('账期', esc(bill.month || (invoice && invoice.invoiceMonth) || '—'))
-      + finRow('套餐月费', esc(money(monthFee)))
+      + finRow('AI 套餐月费', esc(money(monthFee)))
       + finRow('AI 超量费', esc(money(aiFee)) + (Number(sub.aiOverageMinutes || 0) > 0
         ? ' <span style="font-weight:400;color:var(--text-sub);font-size:11.5px">'
           + esc(sub.aiOverageMinutes) + ' 分钟</span>' : ''));
@@ -1924,9 +2231,29 @@
     try {
       const st = await api('/api/v1/wxmp/status');
       WXMP_STATUS = st;
+      const pushBtn = document.querySelector('button[onclick="pushReport()"]')
+        || document.querySelector('button[data-ux-push]');
+      if (pushBtn) {
+        pushBtn.setAttribute('data-ux-push', '1');
+        if (!st.enabled) {
+          // v50：未接入公众号时不允许产生「已推送」假成功，按钮直接引导去配置接收人
+          pushBtn.textContent = '去配置接收人';
+          pushBtn.removeAttribute('onclick');
+          pushBtn.onclick = function () { openWxMpBind(); };
+          pushBtn.title = '未接入公众号：只能站内查看日报，先配置接收人';
+          pushBtn.classList.remove('btn-primary');
+          pushBtn.classList.add('btn-ghost');
+        } else {
+          pushBtn.textContent = '推送今日日报';
+          pushBtn.onclick = function () { pushReport(); };
+          pushBtn.classList.add('btn-primary');
+          pushBtn.classList.remove('btn-ghost');
+          pushBtn.title = '';
+        }
+      }
       if (!st.enabled) {
         host.innerHTML = '<span style="color:var(--text-sub)">微信接收：未接入公众号，'
-          + '「推送今日日报」只写服务器日志。'
+          + '「推送今日日报」已改为「去配置接收人」，不会写假成功记录。'
           + (has('report:view') ? ' <a href="javascript:;" onclick="openWxMpBind()">怎么接入？</a>' : '')
           + '</span>';
         return;
@@ -1936,10 +2263,11 @@
       const windowed = active.filter(function (f) { return f.windowActive; });
       let text;
       if (active.length === 0) {
-        text = '<span style="color:var(--warning,#b45309)">微信接收：还没有负责人绑定</span>';
+        text = '<span style="color:var(--warning,#b45309)">微信接收：还没有负责人绑定，'
+          + '点「推送」会明确提示未发出，不会显示已推送。先点「管理接收人」</span>';
       } else {
         text = '<span>微信接收：已绑定 <b>' + active.length + '</b> 人'
-          + '（其中 <b>' + windowed.length + '</b> 人当前可直接推送）</span>';
+          + '（其中 <b>' + windowed.length + '</b> 人当前可直接送达）</span>';
       }
       host.innerHTML = text
         + (has('report:view')
@@ -2037,18 +2365,106 @@
     }
   };
 
+  // R6-P0-3：推送前先预览可编辑，确认后再发送；推送后在服务器归档，可查历史版本
   window.pushReport = async function () {
     try {
-      const msg = await api('/api/v1/ops/report/daily/push', { method: 'POST' });
-      // 把推送内容直接展示出来，运营才能确认"到底发出去了什么"
-      openModal('今日日报已推送',
-        '<div style="white-space:pre-wrap;font-size:13px;line-height:1.7">' + esc(msg) + '</div>'
-        + '<div class="field-hint" style="margin-top:12px">日报数字与页面上的「今日日报」一致。'
-        + '实际送达情况见卡片底部的「微信接收」一行；若显示「还没有负责人绑定」，先点「管理接收人」。</div>',
-        '<button class="btn btn-primary" onclick="closeModal()">知道了</button>');
+      let st = WXMP_STATUS;
+      if (!st) st = await api('/api/v1/wxmp/status');
+      let rep = null;
+      try { rep = await api('/api/v1/ops/report/daily'); } catch (e) { rep = null; }
+      const text = (rep && rep.text) || '';
+      const body = ((rep && rep.appointments === 0 && Number(rep.totalCalls || 0) > 0)
+        ? '<div class="banner banner-warn" style="margin-bottom:8px">今日有来电但没有成功预约，请核对后视需要调整推送文案。</div>'
+        : '')
+        + '<div class="field-hint" style="margin-bottom:6px">以下为系统生成的今日日报，可直接编辑；推送后原文与修改稿都会留档。</div>'
+        + '<textarea id="reportEditText" rows="11" style="width:100%;font-size:13px;line-height:1.7;padding:10px 12px;'
+        + 'border:1px solid var(--border);border-radius:9px">' + esc(text) + '</textarea>';
+      const foot = '<button class="btn btn-ghost" onclick="showReportHistory()">历史版本</button>'
+        + '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
+        + '<button class="btn btn-primary" id="reportPushConfirm" onclick="doPushReport()">确认推送</button>';
+      openModal('预览今日日报', body, foot);
+    } catch (e) {
+      banner('danger', '日报预览失败：' + (e.message || '请稍后重试'), {
+        actionLabel: '重试', onAction: function () { pushReport(); }
+      });
+    }
+  };
+
+  window.doPushReport = async function () {
+    const el = document.getElementById('reportEditText');
+    const edited = el ? el.value : '';
+    try {
+      let st = WXMP_STATUS;
+      if (!st) st = await api('/api/v1/wxmp/status');
+      if (!st || !st.enabled) {
+        // 未接入：直接打开接收人配置，绝不调用推送接口
+        closeModal();
+        openWxMpBind();
+        return;
+      }
+      const r = await api('/api/v1/ops/report/daily/push', { method: 'POST', body: { text: edited } });
+      const ok = !!(r && r.delivered);
+      const status = (r && r.status) || 'FAIL';
+      const title = (r && r.title) || (ok ? '日报已送达' : '日报未发出');
+      const detail = (r && r.detail) || '';
+      let body = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">'
+        + '<span class="tag ' + (ok ? 'tag-green' : 'tag-red') + '">' + (ok ? '已送达' : '未送达') + '</span>'
+        + '<span style="font-size:12.5px;color:var(--text-sub)">' + esc(detail) + '</span></div>';
+      if (!ok) {
+        if (status === 'NOBIND') {
+          body += '<div class="banner banner-warn" style="margin-bottom:10px">'
+            + '还没有负责人绑定公众号，本次日报没有发出。先点「管理接收人」生成绑定码，'
+            + '让负责人用微信发「绑定 码」完成绑定。</div>';
+        } else if (status === 'NEED_INTERACT') {
+          body += '<div class="banner banner-warn" style="margin-bottom:10px">'
+            + '接收人最近 48 小时没有与公众号互动，微信拒绝主动下发。'
+            + '让负责人在公众号里发一句关键词即可重新打开窗口，然后点「重试」。</div>';
+        } else if (status === 'NO_CHANNEL') {
+          body += '<div class="banner banner-warn" style="margin-bottom:10px">'
+            + '公众号通道未接入或未配置，日报只生成在服务器日志里，没有送达任何人。</div>';
+        } else {
+          body += '<div class="banner banner-danger" style="margin-bottom:10px">'
+            + '推送通道返回失败，请检查公众号配置后重试。</div>';
+        }
+      }
+      body += '<div style="white-space:pre-wrap;font-size:13px;line-height:1.7;padding:10px 12px;'
+        + 'border:1px dashed var(--border);border-radius:9px;background:var(--surface-2)">'
+        + esc((r && r.reportText) || edited || '') + '</div>'
+        + '<div class="field-hint" style="margin-top:10px">推送时间：'
+        + esc((r && r.pushedAt ? String(r.pushedAt).replace('T', ' ').substring(0, 19) : '')) + '</div>';
+      const foot = ok
+        ? '<button class="btn btn-ghost" onclick="showReportHistory()">历史版本</button>'
+          + '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>'
+        : '<button class="btn btn-ghost" onclick="closeModal();openWxMpBind()">管理接收人</button>'
+          + '<button class="btn btn-primary" onclick="closeModal();pushReport()">重试</button>'
+          + '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>';
+      openModal(title, body, foot);
       renderWxMpBar();
     } catch (e) {
-      banner('danger', e.message);
+      banner('danger', '日报推送失败：' + (e.message || '请稍后重试'), {
+        actionLabel: '重试', onAction: function () { doPushReport(); },
+        secondLabel: '管理接收人', secondAction: function () { openWxMpBind(); }
+      });
+    }
+  };
+
+  window.showReportHistory = async function () {
+    try {
+      const rows = await api('/api/v1/ops/report/daily/history') || [];
+      const body = rows.length
+        ? rows.map(function (h) {
+            return '<div style="border:1px dashed var(--border);border-radius:9px;padding:10px 12px;margin-bottom:8px">'
+              + '<div style="font-size:12px;color:var(--text-sub);margin-bottom:4px">'
+              + esc(String(h.pushedAt || h.createdAt || '').replace('T', ' ').substring(0, 19))
+              + ' · ' + esc(h.reportDate) + ' · ' + (h.edited ? '已编辑后发送' : '系统原文')
+              + ' · ' + esc(h.pushStatus || '') + '</div>'
+              + '<div style="white-space:pre-wrap;font-size:12.5px;line-height:1.6">' + esc(h.finalText || '') + '</div>'
+              + '</div>';
+          }).join('')
+        : '<div class="empty">还没有推送记录</div>';
+      openModal('日报推送历史', body, '<button class="btn btn-primary" onclick="closeModal()">关闭</button>');
+    } catch (e) {
+      banner('danger', e.message || '历史版本加载失败');
     }
   };
 
@@ -2079,20 +2495,40 @@
   }
   window.syncDatePlaceholders = syncDatePlaceholders;
 
+  var uxModalOpener = null;
+
   function openModal(title, bodyHtml, footHtml, size) {
+    const mask = document.getElementById('modalMask');
+    if (mask && !mask.classList.contains('show')) {
+      uxModalOpener = document.activeElement;
+    }
     document.getElementById('modalTitle').textContent = title;
     document.getElementById('modalBody').innerHTML = bodyHtml;
     document.getElementById('modalFoot').innerHTML = footHtml || '';
     // 尺寸按内容给：病历、计划这类多字段长表单用 wide，一句话确认仍用默认窄弹窗。
     const box = document.querySelector('#modalMask .modal');
     if (box) { box.className = 'modal' + (size ? ' modal-' + size : ''); }
-    document.getElementById('modalMask').classList.add('show');
+    mask.classList.add('show');
     // 弹窗体整体重渲染，日期框的占位状态跟着重算一次
     syncDatePlaceholders(document.getElementById('modalBody'));
+    // 打开后焦点进入弹窗，键盘用户可直接 Tab/输入，Esc 可关闭
+    setTimeout(function () {
+      if (!mask.classList.contains('show')) return;
+      const target = document.querySelector('#modalMask .modal input:not([type="hidden"]):not([disabled]),'
+        + '#modalMask .modal select:not([disabled]),#modalMask .modal textarea:not([disabled]),'
+        + '#modalMask .modal button:not([disabled])');
+      if (target && target.focus) { try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); } }
+      else if (box && box.focus) { try { box.focus({ preventScroll: true }); } catch (e) { box.focus(); } }
+    }, 30);
   }
 
   window.closeModal = function () {
     document.getElementById('modalMask').classList.remove('show');
+    const opener = uxModalOpener;
+    uxModalOpener = null;
+    if (opener && opener.focus && document.body.contains(opener)) {
+      setTimeout(function () { try { opener.focus({ preventScroll: true }); } catch (e) { opener.focus(); } }, 0);
+    }
   };
 
   function modalError(id, msg) {
@@ -2296,6 +2732,8 @@
       body.innerHTML = '<tr><td colspan="7" class="empty">加载失败：' + esc(e.message) + '</td></tr>';
     }
   }
+  // P2-2：console.html 的搜索/回车/刷新按钮内联调用 loadStores，此前仅局部定义导致 ReferenceError。
+  window.loadStores = loadStores;
 
   function renderStores() {
     const body = document.getElementById('storeAdminBody');
@@ -3859,20 +4297,24 @@
     },
   ];
 
+  // url 为空表示素材还没上传：此时不显示播放/下载入口，避免点进去只有"入口已预留"。
   const TUT_VIDEOS = [
-    { title: '5 分钟快速上手', duration: '05:12', status: '待上传' },
-    { title: '知识库怎么录才有人问', duration: '08:40', status: '待上传' },
-    { title: '前台如何接 AI 转来的电话', duration: '04:05', status: '待上传' },
+    { title: '5 分钟快速上手', duration: '05:12', status: '待上传', url: null },
+    { title: '知识库怎么录才有人问', duration: '08:40', status: '待上传', url: null },
+    { title: '前台如何接 AI 转来的电话', duration: '04:05', status: '待上传', url: null },
   ];
 
   const TUT_DOCS = [
-    { name: '齿语 AI 操作手册', type: 'PDF', scope: '全部门店', by: '服务商', updated: '待上传' },
-    { name: '常见问题答复口径', type: 'Word', scope: '全部门店', by: '服务商', updated: '待上传' },
-    { name: '患者沟通话术模板', type: 'Excel', scope: '全部门店', by: '服务商', updated: '待上传' },
+    { name: '齿语 AI 操作手册', type: 'PDF', scope: '全部门店', by: '服务商', updated: '待上传', url: null },
+    { name: '常见问题答复口径', type: 'Word', scope: '全部门店', by: '服务商', updated: '待上传', url: null },
+    { name: '患者沟通话术模板', type: 'Excel', scope: '全部门店', by: '服务商', updated: '待上传', url: null },
   ];
 
-  // 已完成的步骤记在本地，换设备不同步——教程只是引导，不做账号体系
+  // v50：教程进度存账号偏好（/api/v1/ui-prefs），换设备登录一致；离线时 localStorage 兜底
   function tutDoneSet() {
+    if (window.UX_PREFS && Array.isArray(window.UX_PREFS.tutorialDone)) {
+      return window.UX_PREFS.tutorialDone.slice();
+    }
     try {
       return JSON.parse(localStorage.getItem('chiyu_tut_done') || '[]');
     } catch (e) {
@@ -3881,17 +4323,22 @@
   }
 
   function tutSaveDone(set) {
-    localStorage.setItem('chiyu_tut_done', JSON.stringify(set));
+    try { localStorage.setItem('chiyu_tut_done', JSON.stringify(set)); } catch (e) { /* 隐私模式 */ }
+    if (window.uxSavePref) window.uxSavePref('tutorialDone', set);
   }
 
   async function loadTutorial() {
     if (!beginLoad('tutorial')) {
       return;
     }
+    if (window.uxLoadPrefs && !window.UX_PREFS_LOADED) {
+      try { await window.uxLoadPrefs(); } catch (e) { /* 忽略，用本地 */ }
+    }
     renderTutSteps();
     renderVideos();
     renderDocs();
-    const current = Number(localStorage.getItem('chiyu_tut_current') || 0);
+    const savedCurrent = window.UX_PREFS && window.UX_PREFS.tutorialCurrent;
+    const current = Number(savedCurrent !== undefined ? savedCurrent : (localStorage.getItem('chiyu_tut_current') || 0));
     selectTutStep(isNaN(current) ? 0 : current);
   }
 
@@ -3913,6 +4360,7 @@
       return;
     }
     localStorage.setItem('chiyu_tut_current', String(index));
+    if (window.uxSavePref) window.uxSavePref('tutorialCurrent', index);
     document.querySelectorAll('#tutStepList .tut-step').forEach(function (el) {
       el.classList.toggle('active', Number(el.getAttribute('data-step')) === index);
     });
@@ -3982,27 +4430,59 @@
   };
 
   function renderVideos() {
-    document.getElementById('tutVideoGrid').innerHTML = TUT_VIDEOS.map(function (v) {
+    const grid = document.getElementById('tutVideoGrid');
+    grid.innerHTML = TUT_VIDEOS.map(function (v) {
+      const ready = !!v.url && v.status !== '待上传';
+      const play = ready
+        ? '<div class="play" data-video-url="' + esc(v.url) + '">'
+          + '<svg width="16" height="16" viewBox="0 0 24 24" fill="#fff">'
+          + '<path d="M8 5v14l11-7z"/></svg></div>'
+        : '';
+      const meta = ready
+        ? esc(v.duration) + ' · 点击播放'
+        : esc(v.duration) + ' · 素材待上传，暂不能播放';
       return '<div class="video-card">'
         + '<div class="video-thumb">'
-        + '<span class="badge">' + esc(v.status) + '</span>'
-        + '<div class="play"><svg width="16" height="16" viewBox="0 0 24 24" fill="#fff">'
-        + '<path d="M8 5v14l11-7z"/></svg></div></div>'
+        + '<span class="badge">' + esc(v.status) + '</span>' + play + '</div>'
         + '<div class="video-meta"><b>' + esc(v.title) + '</b>'
-        + '<span>' + esc(v.duration) + ' · 上传后可直接播放</span></div></div>';
+        + '<span>' + meta + '</span></div></div>';
     }).join('');
+    grid.querySelectorAll('[data-video-url]').forEach(function (node) {
+      node.addEventListener('click', function () { window.open(node.dataset.videoUrl, '_blank', 'noopener'); });
+    });
   }
 
   function renderDocs() {
-    document.getElementById('tutDocBody').innerHTML = TUT_DOCS.map(function (d) {
+    const body = document.getElementById('tutDocBody');
+    body.innerHTML = TUT_DOCS.map(function (d) {
+      const ready = !!d.url && d.updated !== '待上传';
+      const actions = ready
+        ? '<div class="row-actions">'
+          + '<button data-doc-url="' + esc(d.url) + '" data-doc-action="preview">预览</button>'
+          + '<button data-doc-url="' + esc(d.url) + '" data-doc-action="download">下载</button>'
+          + '</div>'
+        : '<span class="field-hint">待上传</span>';
       return '<tr><td><b>' + esc(d.name) + '</b></td><td>' + esc(d.type) + '</td>'
         + '<td>' + esc(d.scope) + '</td><td>' + esc(d.by) + '</td>'
         + '<td>' + esc(d.updated) + '</td>'
-        + '<td><div class="row-actions">'
-        + '<button onclick="tutReserved(\'预览文档\')">预览</button>'
-        + '<button onclick="tutReserved(\'下载文档\')">下载</button>'
-        + '</div></td></tr>';
+        + '<td>' + actions + '</td></tr>';
     }).join('');
+    body.querySelectorAll('[data-doc-url]').forEach(function (node) {
+      node.addEventListener('click', function () {
+        const url = node.dataset.docUrl;
+        if (!url) return;
+        if (node.dataset.docAction === 'download') {
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = '';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } else {
+          window.open(url, '_blank', 'noopener');
+        }
+      });
+    });
   }
 
   /** 预留入口统一提示：明确告诉用户"没做完"而不是点了没反应 */
@@ -4038,6 +4518,7 @@
       endBoot();
       document.getElementById('loginView').style.display = 'none';
       document.getElementById('appView').style.display = 'flex';
+      if (window.uxLoadPrefs) { try { await window.uxLoadPrefs(); } catch (e) { /* 偏好失败不挡进入 */ } }
       enterShell();
     } catch (e) {
       showLogin('登录已过期，请重新登录');
@@ -4090,7 +4571,8 @@
   function pname(id) {
     // 后端对 >2^53 的 Long 下发字符串，短 ID 下发数字，统一按字符串比较才都能命中
     const p = CLINIC.patients.find(function (x) { return String(x.id) === String(id); });
-    return p ? p.name : ('档案 ' + id);
+    // R6-P1-10：已删除/回收站档案不再回退成「档案 + 主键」暴露雪花 ID，统一显示已删除档案
+    return p ? p.name : '已删除档案';
   }
 
   function patientOptions(selected) {
@@ -4295,8 +4777,20 @@
     try {
       const q = QUEUE_BOARD.date || todayStr();
       const d = await api('/api/v1/clinic/workbench/queue?date=' + encodeURIComponent(q)) || {};
-      const cur = d.current || null;
       const entries = d.entries || [];
+      // R6-P0-4：current 以后端返回为准；若旧版后端未返回，则从 entries 中「叫号中」的记录推导，
+      // 保证叫号屏在服务端/前端任一版本下都能显示当前叫号，而不是永远「尚未开始叫号」。
+      let cur = d.current || null;
+      if (!cur) {
+        const calledEntry = entries.filter(function (e) { return e.visitStatus === 'CALLED'; })[0];
+        if (calledEntry) {
+          cur = {
+            appointmentId: calledEntry.appointmentId, queueNo: calledEntry.queueNo,
+            patientName: calledEntry.patientName, doctorName: calledEntry.doctorName,
+            chairLabel: calledEntry.chairLabel
+          };
+        }
+      }
       noEl.textContent = cur && cur.queueNo != null ? String(cur.queueNo) : '—';
       const meta = document.getElementById('queueNowMeta');
       if (meta) {
@@ -4326,10 +4820,15 @@
         }).join('') : '<span class="subtitle">今日暂无可叫号患者</span>';
       }
     } catch (e) {
-      // 叫号屏失败不弹全局错误：前台屏会持续轮询，弹窗会一直闪
+      // 叫号屏失败不弹全局错误（会一直闪），但必须在屏上显示可感知的错误与下次自动重试时间
       noEl.textContent = '—';
       const meta = document.getElementById('queueNowMeta');
-      if (meta) meta.textContent = '叫号屏数据加载失败，稍后自动重试';
+      if (meta) {
+        meta.textContent = '叫号屏数据加载失败（' + ((e && e.message) || '网络异常')
+          + '），15 秒后自动重试；持续失败请检查网络或刷新页面';
+      }
+      const waiting = document.getElementById('queueWaiting');
+      if (waiting) waiting.textContent = '!';
     }
   }
   window.loadQueueBoard = loadQueueBoard;
@@ -4430,13 +4929,10 @@
       doctorList = doctorList || [];
       const body = '<div id="mErr" class="login-error"></div>'
         + '<div class="field"><label>患者 *</label><select id="ciPatient">' + patientOptions() + '</select></div>'
+        + '<div id="ciAllergy"></div>'
         + '<div class="field-row">'
-        + '<div class="field"><label>医生</label><input id="ciDoctor" list="dl-ciDoctor" placeholder="王医生"></div>'
+        + '<div class="field"><label>医生</label>' + doctorSelectHtml('ciDoctor') + '</div>'
         + '<div class="field"><label>诊室</label><input id="ciRoom" placeholder="1 诊室"></div></div>'
-        + '<datalist id="dl-ciDoctor">'
-        + doctorList.filter(function (d) { return d.status === 1; }).map(function (d) {
-          return '<option value="' + esc(d.name) + '">' + esc(doctorLabel(d)) + '</option>';
-        }).join('') + '</datalist>'
         + '<div class="field"><label>就诊备注</label>'
         + '<input id="ciRemark" list="dl-ciRemark" placeholder="初诊 / 复诊 / 点诊，可直接手输">'
         + '<datalist id="dl-ciRemark">'
@@ -4446,11 +4942,14 @@
       openModal('登记到诊', body,
         '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
         + '<button class="btn btn-primary" onclick="submitCheckIn()">确认登记</button>');
+      fillDoctorSelect('ciDoctor', '');
+      uxBindAllergyBanner('ciPatient', 'ciAllergy');
     } catch (e) { cFail(e); }
   };
 
   window.submitCheckIn = async function () {
     try {
+      if (uxAllergyGate()) { modalError('mErr', uxAllergyGate()); return; }
       await api('/api/v1/clinic/workbench/check-in', {
         method: 'POST',
         body: {
@@ -4466,19 +4965,32 @@
   async function loadPatients(force) {
     if (!force && !beginLoad('patients')) return;
     const body = document.getElementById('patientBody');
-    body.innerHTML = '<tr><td colspan="8" class="empty">加载中…</td></tr>';
+    const kw = cval('ptKeyword').trim();
+    const cnt = document.getElementById('ptCount');
+    if (!body.querySelector('tr[data-ux-keep]')) {
+      body.innerHTML = '<tr><td colspan="8" class="empty">加载中…</td></tr>';
+    }
     try {
       const q = new URLSearchParams();
-      if (cval('ptKeyword')) q.set('keyword', cval('ptKeyword'));
+      if (kw) q.set('keyword', kw);
       if (document.getElementById('ptDeleted').checked) q.set('includeDeleted', 'true');
       const list = await api('/api/v1/clinic/patients?' + q.toString());
       CLINIC.patients = list;
       const sel = document.getElementById('recPatient');
-      sel.innerHTML = '<option value="">全部患者</option>' + patientOptions();
+      if (sel) {
+        const prev = sel.value;
+        sel.innerHTML = '<option value="">全部患者</option>' + patientOptions();
+        if (prev) sel.value = prev;
+      }
+      if (cnt) {
+        cnt.innerHTML = '共 <b>' + list.length + '</b> 条'
+          + (kw ? '（关键词「' + esc(kw) + '」）' : '');
+      }
       body.innerHTML = list.length ? list.map(function (p) {
         const del = p.deleted === 1;
         const merged = !!p.mergedInto;
-        let acts = '<button onclick="openPatientModal(\'' + p.id + '\')">查看/编辑</button>';
+        let acts = '<button onclick="openPatient360(\'' + p.id + '\')">详情</button>'
+          + '<button onclick="openPatientModal(\'' + p.id + '\')">编辑</button>';
         if (has('clinic:patient:manage')) {
           if (del && !merged) acts += '<button onclick="ptRestore(\'' + p.id + '\')">恢复</button>';
           else if (!del) {
@@ -4486,7 +4998,7 @@
             acts += '<button class="danger" onclick="ptDelete(\'' + p.id + '\')">删除</button>';
           }
         }
-        return '<tr><td><b>' + esc(p.name) + '</b></td>'
+        return '<tr data-ux-keep="1"><td><b>' + esc(p.name) + '</b></td>'
           + '<td>' + esc(p.chartNo) + '</td>'
           + '<td>' + esc(p.phoneMasked || '—') + '</td>'
           + '<td>' + esc((p.sex || '—') + ' / ' + (p.birthday || '—')) + '</td>'
@@ -4495,8 +5007,20 @@
           + '<td>' + (del ? '<span class="tag tag-gray">' + (merged ? '已合并' : '回收站') + '</span>'
             : '<span class="tag tag-green">正常</span>') + '</td>'
           + '<td><div class="row-actions">' + acts + '</div></td></tr>';
-      }).join('') : '<tr><td colspan="8" class="empty">还没有患者档案，点右上角「新建档案」建档</td></tr>';
-    } catch (e) { cFail(e); body.innerHTML = '<tr><td colspan="8" class="empty">加载失败</td></tr>'; }
+      }).join('') : (kw
+        ? '<tr><td colspan="8" class="empty">没有找到匹配「' + esc(kw) + '」的患者，请检查姓名/病历号/手机号，'
+          + '或清空关键词查看全部。<div class="ux-empty-cta">'
+          + '<button class="btn btn-ghost" onclick="resetPatientFilters()">清空筛选</button>'
+          + (has('clinic:patient:manage') ? '<button class="btn btn-primary" onclick="openPatientModal()">新建档案</button>' : '')
+          + '</div></td></tr>'
+        : '<tr><td colspan="8" class="empty">还没有患者档案，点右上角「新建档案」建档'
+          + (has('clinic:patient:manage') ? '<div class="ux-empty-cta"><button class="btn btn-primary" onclick="openPatientModal()">新建档案</button></div>' : '')
+          + '</td></tr>');
+    } catch (e) {
+      cFail(e);
+      body.innerHTML = '<tr><td colspan="8" class="empty">加载失败：' + esc(e.message || '请稍后重试')
+        + '<div class="ux-empty-cta"><button class="btn btn-ghost" onclick="loadPatients(true)">重试</button></div></td></tr>';
+    }
   }
   window.loadPatients = loadPatients;
 
@@ -4537,20 +5061,25 @@
           + ' onchange="syncPatientTags()"><span>' + esc(name) + '</span></label>';
       }).join('') : '<div class="field-hint">还没有标签，可先在「标签管理」中新增</div>';
       const tagText = currentTags.length ? currentTags.join('、') : '选择标签（可多选）';
-      const body = '<div id="mErr" class="login-error"></div>'
+      const body = '<div id="mErr" class="login-error" role="alert"></div>'
+        + '<div id="cpDraftHint"></div>'
         + '<div class="field-row">'
-        + '<div class="field"><label>姓名 *</label><input id="cpName" value="' + v('name') + '"></div>'
-        + '<div class="field"><label>手机号</label><input id="cpPhone" inputmode="numeric" maxlength="11" value="' + v('phone') + '"></div></div>'
+        + '<div class="field"><label for="cpName">姓名 <span class="req">*</span></label>'
+        + '<input id="cpName" required placeholder="患者姓名" autocomplete="off" value="' + v('name') + '"></div>'
+        + '<div class="field"><label for="cpPhone">手机号' + (p ? '' : ' <span class="req">*</span>') + '</label>'
+        + '<input id="cpPhone" inputmode="numeric" maxlength="11" autocomplete="tel" placeholder="11 位手机号" value="' + v('phone') + '"></div></div>'
         + '<div class="field-row">'
-        + '<div class="field"><label>性别</label><input id="cpSex" value="' + v('sex') + '"></div>'
-        + '<div class="field"><label>生日</label><input id="cpBirthday" type="date" value="' + v('birthday') + '"></div></div>'
+        + '<div class="field"><label for="cpSex">性别</label><select id="cpSex"><option value="">未选择</option>'
+        + '<option value="男"' + (p && p.sex === '男' ? ' selected' : '') + '>男</option>'
+        + '<option value="女"' + (p && p.sex === '女' ? ' selected' : '') + '>女</option></select></div>'
+        + '<div class="field"><label for="cpBirthday">生日</label><input id="cpBirthday" type="date" max="' + todayStr() + '" value="' + v('birthday') + '"></div></div>'
         + '<div class="field-row">'
-        + '<div class="field"><label>证件号</label>'
-        + '<input id="cpIdCard" placeholder="留空表示不修改" autocomplete="off">'
+        + '<div class="field"><label for="cpIdCard">证件号</label>'
+        + '<input id="cpIdCard" placeholder="' + (p ? '留空表示不修改' : '选填：身份证号') + '" autocomplete="off">'
         + '<div class="field-hint">' + (p && p.idCardMasked
             ? '当前：' + esc(p.idCardMasked) + '（脱敏显示，留空即保持不变）'
             : '仅在新建/修改时录入，保存后自动脱敏') + '</div></div>'
-        + '<div class="field"><label>患者来源</label><input id="cpSource" value="' + v('source') + '"></div></div>'
+        + '<div class="field"><label for="cpSource">患者来源</label><input id="cpSource" placeholder="如：美团 / 转介绍 / 路过" value="' + v('source') + '"></div></div>'
         + '<div class="field-row">'
         + '<div class="field"><label>标签</label>'
         + '<details class="tag-select" id="cpTagsSelect">'
@@ -4559,13 +5088,13 @@
         + '<div class="tag-options" id="cpTagOptions">' + tagOptions + '</div>'
         + '</details>'
         + '<input type="hidden" id="cpTags" value="' + esc(currentTags.join(',')) + '"></div>'
-        + '<div class="field"><label>分组</label><input id="cpGroup" value="' + v('patientGroup') + '"></div></div>'
-        + '<div class="field"><label>地址</label><input id="cpAddress" value="' + v('address') + '"></div>'
-        + '<div class="field"><label>过敏史</label><input id="cpAllergy" value="' + v('allergyHistory') + '"></div>'
+        + '<div class="field"><label for="cpGroup">分组</label><input id="cpGroup" placeholder="选填，如：成人 / 儿童" value="' + v('patientGroup') + '"></div></div>'
+        + '<div class="field"><label for="cpAddress">地址</label><input id="cpAddress" placeholder="选填" value="' + v('address') + '"></div>'
+        + '<div class="field"><label for="cpAllergy">过敏史</label><input id="cpAllergy" placeholder="选填" value="' + v('allergyHistory') + '"></div>'
         + '<div class="field-row">'
-        + '<div class="field"><label>用药史</label><input id="cpMedication" value="' + v('medicationHistory') + '"></div>'
-        + '<div class="field"><label>既往史</label><input id="cpPast" value="' + v('pastHistory') + '"></div></div>'
-        + '<div class="field"><label>备注</label><input id="cpRemark" value="' + v('remark') + '"></div>'
+        + '<div class="field"><label for="cpMedication">用药史</label><input id="cpMedication" value="' + v('medicationHistory') + '"></div>'
+        + '<div class="field"><label for="cpPast">既往史</label><input id="cpPast" value="' + v('pastHistory') + '"></div></div>'
+        + '<div class="field"><label for="cpRemark">备注</label><input id="cpRemark" value="' + v('remark') + '"></div>'
         + '<div class="field-hint">患者端仅展示脱敏手机号；后台档案可按权限查看完整手机号</div>'
         + '<div class="section-title">小程序身份与权益</div>'
         + '<div id="cpMember">' + (p ? '加载中…'
@@ -4576,9 +5105,13 @@
             + '<div id="cpMiniResults" style="margin-top:8px"></div>') + '</div>';
       openModal(p ? '编辑患者档案' : '新建患者档案', body,
         '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
+        + (p ? '<button class="btn btn-ghost" onclick="closeModal();patient360Action(\'schedule\',\'' + p.id + '\')">去预约</button>'
+          + '<button class="btn btn-ghost" onclick="closeModal();patient360Action(\'bill\',\'' + p.id + '\')">去开单</button>'
+          + '<button class="btn btn-ghost" onclick="closeModal();patient360Action(\'followup\',\'' + p.id + '\')">新建回访</button>' : '')
         + (has('clinic:patient:manage')
           ? '<button class="btn btn-primary" onclick="submitPatient(\'' + (p ? p.id : '') + '\')">保存</button>' : ''));
       document.getElementById('cpName').disabled = !has('clinic:patient:manage');
+      if (window.uxPatientFormInit) window.uxPatientFormInit(p || null);
       if (p) {
         state.memberId = p.id;
         loadPatientMember(p.id);
@@ -4613,9 +5146,15 @@
       remark: cval('cpRemark')
     };
     if (!id && state.newPatientLinkId) cmd.patientId = state.newPatientLinkId;
-    if (!cmd.name) { modalError('mErr', '姓名必填'); return; }
-    const phoneErr = phoneError('cpPhone', false);
+    if (!cmd.name) { modalError('mErr', '请填写姓名'); return; }
+    const phoneErr = phoneError('cpPhone', !id);
     if (phoneErr) { modalError('mErr', phoneErr); return; }
+    if (!id && !cmd.phone) { modalError('mErr', '请填写手机号（11 位）'); return; }
+    if (cmd.birthday && cmd.birthday > todayStr()) { modalError('mErr', '生日不能晚于今天'); return; }
+    if (cmd.idCard && !/^([0-9]{15}|[0-9]{17}[0-9Xx])$/.test(cmd.idCard)) {
+      modalError('mErr', '证件号应为 15 位或 18 位身份证号（末位可为 X）');
+      return;
+    }
     const save = async function (forceNew) {
       return api((id ? '/api/v1/clinic/patients/' + id : '/api/v1/clinic/patients')
         + (forceNew ? '?forceNew=true' : ''),
@@ -4624,6 +5163,7 @@
     try {
       await save(false);
       state.newPatientLinkId = null;
+      if (window.uxPatientDraftClear) window.uxPatientDraftClear();
       closeModal(); CLINIC.patients = []; cOk('患者档案已保存'); loadPatients(true);
     } catch (e) {
       // 手机号在门店内唯一：撞号时先告诉前台是谁占了，再问是否确属家属共用号码。
@@ -4637,6 +5177,7 @@
         try {
           await save(true);
           state.newPatientLinkId = null;
+          if (window.uxPatientDraftClear) window.uxPatientDraftClear();
           closeModal(); CLINIC.patients = []; cOk('患者档案已保存（手机号与已有档案重复）'); loadPatients(true);
           return;
         } catch (e2) {
@@ -5453,7 +5994,7 @@
         + '<div class="rec-hero-meta" id="recHeroMeta">' + esc(patientLine) + '</div></div>'
         + '<div class="rec-hero-r"><span class="tag ' + stateCls + '">' + esc(statusText) + '</span></div></div>';
 
-      const basicBlock = '<div class="rec-block"><div class="rec-block-h"><b>基本信息</b>'
+      const basicBlock = '<div class="rec-block"><div id="rcAllergy"></div><div class="rec-block-h"><b>基本信息</b>'
         + '<span class="rec-block-sub">这份病历记在谁名下、由谁接诊</span></div>'
         + (locked
           ? '<div class="rec-ro-grid">'
@@ -5469,10 +6010,9 @@
             + esc(patient.phoneMasked || patient.phone || '—') + '</span></div></div>'
             + '<div class="field"><label>就诊日期</label><input id="rcDate" type="date" value="'
             + val('visitDate') + '"></div>'
-            + '<div class="field"><label>医生</label><input id="rcDoctor" list="dl-rcDoctor" value="'
-            + val('doctorName') + '" placeholder="可下拉选择，也可手输"></div>'
-            + '<div class="field"><label>关联就诊 ID（可选）</label><input id="rcVisit" type="number" value="'
-            + val('visitId') + '" placeholder="从今日工作登记到诊后自动带出"></div>'
+            + '<div class="field"><label>医生</label>' + doctorSelectHtml('rcDoctor') + '</div>'
+            + '<div class="field"><label>关联就诊（可选）</label><select id="rcVisit"><option value="">不关联就诊</option></select>'
+            + '<div class="field-hint">从今日到诊的患者中选择，自动带出医生与日期</div></div>'
             + '</div>')
         + '</div>';
 
@@ -5562,6 +6102,11 @@
       bindRecHero();
       renderToothList();
       renderAttachments();
+      if (!locked) {
+        fillDoctorSelect('rcDoctor', val('doctorName'));
+        fillVisitSelect('rcVisit', val('visitId'), 'rcDoctor');
+        uxBindAllergyBanner('rcPatient', 'rcAllergy');
+      }
     } catch (e) { cFail(e); }
   };
 
@@ -5571,11 +6116,12 @@
   };
 
   window.submitRecord = async function (id) {
+    if (uxAllergyGate()) { cFail(new Error(uxAllergyGate())); return; }
     const cmd = {
       clinicPatientId: cval('rcPatient'),
       visitId: cval('rcVisit') || null,
       visitDate: cval('rcDate') || null,
-      doctorName: cval('rcDoctor'), chiefComplaint: cval('rcChief'),
+      doctorName: cval('rcDoctor'), doctorId: doctorIdByName(cval('rcDoctor')), chiefComplaint: cval('rcChief'),
       presentIllness: cval('rcIllness'), oralExam: cval('rcExam'),
       diagnosis: cval('rcDiagnosis'), treatment: cval('rcTreatment'), advice: cval('rcAdvice'),
       items: readItems('rcItems'),
@@ -5637,7 +6183,8 @@
         if (has('clinic:bill:manage') && b.status !== 'VOID') {
           const remain = Number(b.receivable) - (Number(b.paidAmount) - Number(b.refundedAmount));
           const netPaid = Number(b.paidAmount) - Number(b.refundedAmount);
-          if (remain > 0) acts += '<button onclick="billPay(\'' + b.id + '\',' + remain + ')">收款</button>';
+          if (remain > 0) acts += '<button onclick="billPay(\'' + b.id + '\',' + remain + ')">收款</button>'
+            + '<button onclick="uxBalancePay(\'' + b.id + '\',\'' + b.clinicPatientId + '\',' + remain + ')" title="用患者预交余额抵扣">余额支付</button>';
           if (netPaid > 0) {
             acts += '<button onclick="billRefund(\'' + b.id + '\',' + netPaid + ')">退款</button>';
           } else {
@@ -5676,7 +6223,7 @@
       state.billPoints = null;
       const body = '<div id="mErr" class="login-error"></div>'
         + '<div class="field"><label>患者 *</label><select id="blPatient" onchange="resetBillCoupons();resetBillPoints()">'
-        + patientOptions() + '</select></div>'
+        + patientOptions() + '</select><div id="blAllergy"></div></div>'
         + '<div class="field-row">'
         + '<div class="field"><label>优惠金额</label><input id="blDiscount" type="number" value="0" min="0" step="0.01" oninput="updatePointsHint()"></div>'
         + '<div class="field"><label>备注</label><input id="blRemark"></div></div>'
@@ -5704,6 +6251,7 @@
       openModal('手工开单', body,
         '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
         + '<button class="btn btn-primary" onclick="submitBill(this)">生成账单</button>');
+      uxBindAllergyBanner('blPatient', 'blAllergy');
     } catch (e) { cFail(e); }
   };
 
@@ -5774,6 +6322,7 @@
 
   var billSubmitting = false;
   window.submitBill = async function (btn) {
+    if (uxAllergyGate()) { modalError('mErr', uxAllergyGate()); return; }
     const items = readItems('blItems');
     if (!items.length) { modalError('mErr', '至少填写一条收费明细'); return; }
     // 模块级锁 + DOM 锁双保险：双击/连点只可能成功一次
@@ -5805,6 +6354,7 @@
       + '<div class="field"><label>支付方式</label><select id="bpMethod">'
       + '<option value="WECHAT">微信</option><option value="ALIPAY">支付宝</option>'
       + '<option value="CASH">现金</option><option value="CARD">银行卡</option>'
+      + '<option value="MEDICAID">医保统筹</option><option value="MEDICAID_ACCOUNT">医保个人账户</option>'
       + '<option value="OTHER">其他</option></select></div>'
       + '<div class="field"><label>交易号 / 备注</label><input id="bpRemark"></div>',
       '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
@@ -5838,6 +6388,7 @@
       + '<input id="brAmount" type="number" min="0.01" step="0.01" max="' + Number(maxRefund || 0) + '"></div>'
       + '<div class="field"><label>退款方式</label><select id="brMethod">'
       + '<option value="WECHAT">微信</option><option value="CASH">现金</option>'
+      + '<option value="MEDICAID">医保统筹</option><option value="MEDICAID_ACCOUNT">医保个人账户</option>'
       + '<option value="OTHER">其他</option></select></div>'
       + '<div class="field"><label>原因</label><input id="brRemark"></div>',
       '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
@@ -5921,6 +6472,11 @@
       + '-' + String(d.getDate()).padStart(2, '0');
   }
 
+  /** YYYY-MM-DD 可直接按字符串比较；用于阻止把预约写到历史日期。 */
+  function isPastDate(value) {
+    return !!value && value < todayStr();
+  }
+
   /**
    * 医生档案缓存。排班页筛选、新增排班、手工预约、医生管理四处共用，
    * 每处各打一次接口既慢又容易出现"弹窗里还是旧名单"。
@@ -5937,6 +6493,210 @@
   function doctorLabel(d) {
     return (d.code ? d.code + ' ' : '') + (d.name || '');
   }
+
+  /**
+   * R8-E5：单据上的医生统一从「医生管理」里选，不再手填（手填会把业绩记到不存在的人头上）。
+   * 历史单据里的手填名字保留为选项并标注，编辑旧单时不会把名字弄丢。
+   */
+  function doctorSelectHtml(id, extraAttrs) {
+    return '<select id="' + id + '" ' + (extraAttrs || '') + '><option value="">未指定</option></select>';
+  }
+
+  async function fillDoctorSelect(id, value) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    let list = [];
+    try { list = (await loadDoctors()) || []; } catch (e) { list = null; }
+    if (list === null) {
+      // 医生列表取不到时退回手输，不能让登记卡死
+      const input = document.createElement('input');
+      input.id = id;
+      input.value = value || '';
+      input.placeholder = '医生列表加载失败，可手填';
+      el.parentNode.replaceChild(input, el);
+      return;
+    }
+    const v = value || '';
+    const active = list.filter(function (d) { return d.status === 1 || d.name === v; });
+    let html = '<option value="">未指定</option>' + active.map(function (d) {
+      return '<option value="' + esc(d.name) + '">' + esc(doctorLabel(d)) + '</option>';
+    }).join('');
+    if (v && !active.some(function (d) { return d.name === v; })) {
+      html += '<option value="' + esc(v) + '">' + esc(v) + '（历史手填）</option>';
+    }
+    el.innerHTML = html;
+    el.value = v;
+  }
+
+  function doctorIdByName(name) {
+    return (OPS_DOCTORS || []).find(function (d) { return d.name === name; })?.id || null;
+  }
+
+  /**
+   * R8-E7：过敏史 / 用药史 / 既往史 / 备注提醒，在登记到诊、病历、处置单、开单、口腔检查界面醒目提示，
+   * 有需要关注的信息时必须勾选「已阅」才能提交。
+   */
+  /** R8-E3：医生 / 椅位 / 排班还没准备好时，直接告诉老板该先做什么 */
+  async function uxScheduleGuide() {
+    var host = document.getElementById('schedGuide');
+    if (!host) return;
+    var doctors = [];
+    try { doctors = ((await loadDoctors()) || []).filter(function (d) { return d.status === 1; }); } catch (e) { doctors = []; }
+    var chairs = await loadChairs();
+    var todo = [];
+    if (!doctors.length) todo.push('在「医生管理」添加医生');
+    if (!chairs.length) todo.push('在排班页「椅位」里添加至少一个椅位');
+    if (!SCHED.shifts || !SCHED.shifts.length) todo.push('在「排班模板」里给医生排好出诊时间');
+    host.innerHTML = todo.length
+      ? ' <span style="color:#b54708">预约前请先完成准备（' + todo.length + ' 步）：' + esc(todo.join(' → ')) + '</span>'
+      : '';
+  }
+
+  var PAY_METHOD_LABELS = {
+    WECHAT: '微信', ALIPAY: '支付宝', CASH: '现金', CARD: '银行卡', OTHER: '其他',
+    BALANCE: '预交余额', MEDICAID: '医保统筹', MEDICAID_ACCOUNT: '医保个人账户'
+  };
+  function methodName(code) { return PAY_METHOD_LABELS[code] || code || '其他'; }
+
+  function uxAllergyHtml(p) {
+    if (!p) return '';
+    const items = [];
+    const truthy = function (v) { return v && String(v).trim() && !/^(无|否认|none|-)$/i.test(String(v).trim()); };
+    if (truthy(p.allergyHistory)) items.push(['过敏史', p.allergyHistory, '#b42318', '#fef3f2']);
+    if (truthy(p.medicationHistory)) items.push(['用药史', p.medicationHistory, '#b54708', '#fffaeb']);
+    if (truthy(p.pastHistory)) items.push(['既往史', p.pastHistory, '#b54708', '#fffaeb']);
+    if (truthy(p.remark)) items.push(['备注提醒', p.remark, '#175cd3', '#eff8ff']);
+    if (!items.length) {
+      return '<div style="margin:4px 0 10px;padding:8px 12px;border-radius:8px;background:#ecfdf3;border:1px solid #abefc6;color:#067647;font-size:12.5px">安全信息：档案未记录过敏史与特殊病史</div>';
+    }
+    return '<div class="ux-alert-banner" style="margin:4px 0 10px;padding:10px 12px;border-radius:8px;background:#fef3f2;border:1px solid #fda29b;color:#b42318;font-size:12.5px">'
+      + '<b style="font-size:13px">⚠ 请先确认患者安全信息</b>'
+      + items.map(function (it) {
+        return '<div style="margin-top:4px;color:' + it[2] + '"><b>' + esc(it[0]) + '：</b>' + esc(it[1]) + '</div>';
+      }).join('')
+      + '<label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-weight:600;color:#b42318;cursor:pointer">'
+      + '<input type="checkbox" id="uxAllergyAck" style="width:16px;height:16px"> 我已阅知上述过敏史 / 用药史 / 提醒</label></div>';
+  }
+
+  function uxBindAllergyBanner(patientSelId, hostId) {
+    const sel = document.getElementById(patientSelId);
+    const host = document.getElementById(hostId);
+    if (!sel || !host) return;
+    const render = async function () {
+      const pid = sel.value;
+      if (!pid) { host.innerHTML = ''; return; }
+      let p = null;
+      try { p = await api('/api/v1/clinic/patients/' + pid); }
+      catch (e) { p = (CLINIC.patients || []).find(function (x) { return String(x.id) === String(pid); }) || null; }
+      if (sel.value !== pid) return;
+      host.innerHTML = uxAllergyHtml(p);
+    };
+    sel.addEventListener('change', render);
+    render();
+  }
+
+  function uxAllergyGate() {
+    const ack = document.getElementById('uxAllergyAck');
+    if (ack && !ack.checked) return '请先勾选「已阅知过敏史 / 用药史 / 提醒」再提交';
+    return '';
+  }
+
+  /**
+   * R8-E6：病历的「关联就诊」改为从当日到诊列表里选患者，不再让员工手输内部编号；
+   * 选中后自动带出医生与就诊日期。
+   */
+  async function fillVisitSelect(id, visitId, doctorFieldId) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    let visits = [];
+    try { visits = ((await api('/api/v1/clinic/workbench')) || {}).queue || []; } catch (e) { visits = []; }
+    const current = visitId ? String(visitId) : '';
+    const active = visits.filter(function (q) { return q.visit && q.visit.status !== 'CANCELLED'; });
+    let html = '<option value="">不关联就诊</option>' + active.map(function (q) {
+      const v = q.visit;
+      return '<option value="' + esc(v.id) + '">' + esc(q.patientName || '患者') + ' · '
+        + esc(v.visitDate || '') + ' ' + esc(v.queueNo != null ? v.queueNo + ' 号' : '') + '</option>';
+    }).join('');
+    if (current && !active.some(function (q) { return String(q.visit.id) === current; })) {
+      html += '<option value="' + esc(current) + '">历史就诊 #' + esc(current) + '</option>';
+    }
+    el.innerHTML = html;
+    el.value = current;
+    if (!el.dataset.bound) {
+      el.dataset.bound = '1';
+      el.addEventListener('change', function () {
+        const q = active.find(function (x) { return String(x.visit.id) === el.value; });
+        if (!q) return;
+        const doc = document.getElementById(doctorFieldId);
+        if (doc && q.visit.doctorName && !doc.value) doc.value = q.visit.doctorName;
+        const d = document.getElementById('rcDate');
+        if (d && q.visit.visitDate && !d.value) d.value = q.visit.visitDate;
+      });
+    }
+  }
+
+  /** R8-E15：患者预交账户入口（充值 / 余额抵扣），后端接口早已存在，只是没有入口。 */
+  window.uxOpenDeposit = async function (patientId) {
+    try {
+      const acct = await api('/api/v1/ops/finance/account/' + patientId);
+      const name = acct.patientName || acct.name || '患者';
+      const body = '<div id="mErr" class="login-error"></div>'
+        + '<div class="ux-p360-stat" style="margin-bottom:12px"><div class="k">当前预交余额</div><div class="v">'
+        + money(acct.balance == null ? 0 : acct.balance) + '</div></div>'
+        + '<div class="field"><label>充值金额 *</label><input id="dpAmount" type="number" min="0.01" step="0.01" placeholder="预交金额"></div>'
+        + '<div class="field"><label>收款方式</label><select id="dpMethod">'
+        + '<option value="WECHAT">微信</option><option value="ALIPAY">支付宝</option>'
+        + '<option value="CASH">现金</option><option value="CARD">银行卡</option>'
+        + '<option value="MEDICAID_ACCOUNT">医保个人账户</option><option value="OTHER">其他</option></select></div>'
+        + '<div class="field"><label>备注</label><input id="dpRemark" placeholder="选填"></div>'
+        + '<div class="field-hint">预交款计入「预收余额」，不算当月实收；后续可用「余额支付」抵扣账单。</div>';
+      openModal('预交充值 · ' + name, body,
+        '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>'
+        + '<button class="btn btn-primary" onclick="uxSubmitDeposit(' + esc(patientId) + ')">确认充值</button>');
+    } catch (e) { cFail(e); }
+  };
+
+  window.uxSubmitDeposit = async function (patientId) {
+    try {
+      const amount = Number(cval('dpAmount') || 0);
+      if (!(amount > 0)) { modalError('mErr', '请输入大于 0 的充值金额'); return; }
+      await api('/api/v1/ops/finance/account/' + patientId + '/recharge', {
+        method: 'POST',
+        body: { amount: amount, method: cval('dpMethod'), remark: cval('dpRemark') || null }
+      });
+      closeModal(); cOk('预交充值已登记');
+      if (typeof loadFinance === 'function') loadFinance(true);
+    } catch (e) { modalError('mErr', e.message); }
+  };
+
+  /** 用预交余额支付账单 */
+  window.uxBalancePay = async function (billId, patientId, remain) {
+    try {
+      const acct = await api('/api/v1/ops/finance/account/' + patientId);
+      const max = Math.min(Number(remain || 0), Number(acct.balance || 0));
+      const body = '<div id="mErr" class="login-error"></div>'
+        + '<div class="field-hint">预交余额 ' + money(acct.balance == null ? 0 : acct.balance)
+        + ' · 账单剩余应收 ' + money(remain) + '</div>'
+        + '<div class="field"><label>抵扣金额 *</label><input id="bpAmount" type="number" value="'
+        + max.toFixed(2) + '" min="0.01" step="0.01"></div>'
+        + '<div class="field"><label>备注</label><input id="bpRemark"></div>';
+      openModal('余额支付', body,
+        '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
+        + '<button class="btn btn-primary" onclick="uxSubmitBalancePay(' + esc(billId) + ',' + esc(patientId)
+        + ')">确认抵扣</button>');
+    } catch (e) { cFail(e); }
+  };
+
+  window.uxSubmitBalancePay = async function (billId, patientId) {
+    try {
+      const amount = Number(cval('bpAmount') || 0);
+      if (!(amount > 0)) { modalError('mErr', '请输入大于 0 的抵扣金额'); return; }
+      await api('/api/v1/ops/finance/account/' + patientId + '/pay', {
+        method: 'POST', body: { billId: billId, amount: amount, remark: cval('bpRemark') || null }
+      });
+      closeModal(); cOk('已用预交余额抵扣'); loadBills(true);
+    } catch (e) { modalError('mErr', e.message); }
+  };
 
   function doctorOptions(list, selectedId, withAll) {
     let html = withAll ? '<option value="">全部医生</option>' : '';
@@ -6222,8 +6982,14 @@
           + '<td>' + (s.templateId
             ? '<span class="tag tag-blue">模板生成</span>'
             : '<span class="subtitle">手工</span>') + '</td>'
-          + '<td>' + opsTag(s.status || 'NORMAL') + '</td></tr>';
-      }).join('') : '<tr><td colspan="7" class="empty"><b>该日期暂无排班</b>点右上「新增排班」把医生时段放出来</td></tr>';
+          + '<td>' + opsTag(s.status || 'NORMAL') + '</td>'
+          // P1-11：班次列表补删除入口（后端 DELETE 已存在且校验了已有预约）。
+          + '<td><div class="row-actions">'
+          + (can('ops:schedule:manage')
+            ? '<button class="danger" onclick="deleteSchedShift(\'' + s.id + '\')">删除</button>'
+            : '—')
+          + '</div></td></tr>';
+      }).join('') : '<tr><td colspan="8" class="empty"><b>该日期暂无排班</b>点右上「新增排班」把医生时段放出来</td></tr>';
     }
     if (!calBody) return;
     calBody.innerHTML = SCHED.cal.length ? SCHED.cal.map(function (row) {
@@ -6350,6 +7116,7 @@
       renderSchedList();
       renderSchedShift();
       if (needChairView) renderSchedChairGrid();
+      uxScheduleGuide();
     } catch (e) {
       cFail(e);
       if (tl) tl.innerHTML = '<div class="sched-empty"><b>加载失败</b>请点右上「刷新」重试</div>';
@@ -6740,6 +7507,16 @@
     } catch (e) { modalError('mErr', e.message); }
   };
 
+  // P1-11：删除单条排班班次（后端会校验该时段是否已有有效预约）。
+  window.deleteSchedShift = async function (id) {
+    if (!confirm('删除该班次？已有有效预约的时段不能删除。')) return;
+    try {
+      await api('/api/v1/ops/schedule/shifts/' + id, { method: 'DELETE' });
+      cOk('班次已删除');
+      await loadSchedule(true);
+    } catch (e) { modalError('mErr', e.message); }
+  };
+
   /**
    * 生成班次向导：必须先预演。
    * 直接应用最容易出的事故是「区间填错把整季排出垃圾班次」，
@@ -7007,6 +7784,10 @@
       modalError('mErr', '预计时长需在 5–480 分钟之间');
       return;
     }
+    if (isPastDate(cval('apDate'))) {
+      modalError('mErr', '就诊日期不能早于今天');
+      return;
+    }
     try {
       await api('/api/v1/ops/schedule/appointments', { method: 'POST', body: {
         doctorId: cval('apDoctor'), patientName: cval('apName'), phone: cval('apPhone'),
@@ -7031,6 +7812,10 @@
   };
 
   window.submitReschedule = async function (id) {
+    if (isPastDate(cval('rsDate'))) {
+      modalError('mErr', '新就诊日期不能早于今天');
+      return;
+    }
     try {
       await api('/api/v1/ops/schedule/appointments/' + id + '/reschedule', {
         method: 'POST', body: { date: cval('rsDate'), time: cval('rsTime'), reason: cval('rsReason') }
@@ -7092,9 +7877,15 @@
       const q = new URLSearchParams();
       if (cval('fuStatus')) q.set('status', cval('fuStatus'));
       if (cval('fuChannel')) q.set('channel', cval('fuChannel'));
-      const [tasks, rules] = await Promise.all([
-        api('/api/v1/ops/followups?' + q.toString()), api('/api/v1/ops/followups/rules')
+      const [pageRes, rules] = await Promise.all([
+        // 回访页一次看全量（服务端单页上限 100），计数副标题会说明是否被截断
+        api('/api/v1/ops/followups?' + q.toString() + '&limit=100'), api('/api/v1/ops/followups/rules')
       ]);
+      // R6-P1-14：接口返回 { items, total, page, limit }，兼容旧数组结构
+      const tasks = Array.isArray(pageRes) ? pageRes : (pageRes && pageRes.items) || [];
+      const total = Array.isArray(pageRes) ? tasks.length : Number((pageRes && pageRes.total) || tasks.length);
+      const subTitle = document.getElementById('followupSub');
+      if (subTitle) subTitle.textContent = '共 ' + total + ' 条任务（当前显示 ' + tasks.length + ' 条）';
       body.innerHTML = tasks.length ? tasks.map(function (t) {
         let acts = '<button onclick="showFollowUpDetail(\'' + t.id + '\')">详情</button>';
         if (has('ops:followup:manage') && t.status === 'PENDING') {
@@ -7256,30 +8047,78 @@
       document.getElementById('finTo').value = to;
       markDatePh(document.getElementById('finFrom'));
       markDatePh(document.getElementById('finTo'));
-      const [daily, ov, out] = await Promise.all([
-        api('/api/v1/ops/finance/daily'),
+      const month = from.slice(0, 7);
+      const sameMonth = to.slice(0, 7) === month && from.endsWith('-01');
+      const includeVoid = !!state.financeIncludeVoid;
+      const [daily, ov, out, metricsRes] = await Promise.all([
+        api('/api/v1/ops/finance/daily' + (includeVoid ? '?includeVoid=true' : '')),
         api('/api/v1/ops/finance/overview?from=' + from + '&to=' + to),
-        api('/api/v1/ops/finance/outstanding')
+        api('/api/v1/ops/finance/outstanding'),
+        api('/api/v1/ops/overview-metrics?month=' + encodeURIComponent(month)).catch(function () { return null; })
       ]);
-      // 八个指标原来直接裸在页面上，和下面的卡片风格割裂；统一用 usage-card
-      document.getElementById('financeKpi').innerHTML = [
+      const metrics = metricsRes && metricsRes.current ? metricsRes : null;
+      state.financeData = { from: from, to: to, daily: daily, ov: ov, out: out, metrics: metrics };
+      const cur = metrics ? metrics.current : null;
+      const now = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      const metaEl = document.getElementById('financeMeta');
+      if (metaEl) {
+        metaEl.innerHTML = '<span class="ux-meta-chip">统计区间 ' + esc(from) + ' 至 ' + esc(to) + '</span>'
+          + '<span class="ux-meta-chip">更新于 ' + esc(now) + '</span>'
+          + '<span class="ux-meta-chip">本月 KPI 与门店概览、AI 助理同源'
+          + (sameMonth ? '' : '（当前为跨区间，KPI 取所选区间口径）') + '</span>'
+          + '<span class="ux-meta-chip">今日收款/退款/客单价口径：客单价 = 实收 ÷ 已收款账单数</span>'
+          + '<span class="ux-meta-chip">用量为 T+1 快照，经营指标实时聚合</span>'
+          + '<button type="button" class="ux-meta-link" onclick="toggleFinanceVoid()">'
+          + (includeVoid ? '当前：含作废单（点击切换为不含）' : '当前：不含作废单（点击切换为含）') + '</button>'
+          + (metrics ? '<button type="button" class="ux-meta-link" onclick="uxShowCaliber()">查看口径说明</button>' : '');
+      }
+      if (metrics) state.overviewMetrics = metrics;
+      // 同一月份时直接展示统一口径视图，避免对账页与概览页各算一套数
+      const useMetrics = sameMonth && cur;
+      const kpi = useMetrics ? [
+        ['本月实收', money(cur.money ? cur.money.received : 0)],
+        ['客单价', money(cur.money ? cur.money.avgTicket : 0)],
+        ['复诊率', (cur.revisitRate == null ? '—' : cur.revisitRate + '%')],
+        ['账单数', numOr0(cur.billCount)],
+        ['就诊人数', numOr0(cur.visitPatients) + ' 人'],
+        ['欠费', money(cur.money ? cur.money.outstanding : 0)],
+        ['今日净收', money(daily.net)],
+        ['全部欠费', money(out.total)]
+      ] : [
         ['今日净收', money(daily.net)], ['今日收款', money(daily.income)],
         ['今日退款', money(daily.refund)], ['预交充值', money(daily.recharge)],
         ['全部欠费', money(out.total)], ['客单价', money(ov.avgTicket)],
         ['复诊率', esc(ov.revisitRate)], ['账单数', esc(ov.billCount)]
-      ].map(function (kv) {
+      ];
+      document.getElementById('financeKpi').innerHTML = kpi.map(function (kv) {
         return '<div class="usage-card"><div class="k">' + kv[0] + '</div>'
           + '<div class="v">' + kv[1] + '</div></div>';
       }).join('');
-      const methods = Object.keys(daily.methods || {}).map(function (m) {
-        return '<tr><td>收款 · ' + esc(m) + '</td><td class="num">' + money(daily.methods[m]) + '</td></tr>';
-      }).join('');
+      // R6-P0-2 / P1-13：收款与退款分列（不再把收/退绝对值混成「收款 · XXX」），
+      // 作废账单关联流水默认排除、单列「已冲销」；提供含/不含作废单切换。
+      const methodRows = [];
+      Object.keys(daily.methods || {}).forEach(function (m) {
+        methodRows.push('<tr><td>收款 · ' + esc(methodName(m)) + '</td><td class="num">' + money(daily.methods[m]) + '</td></tr>');
+      });
+      Object.keys(daily.refundMethods || {}).forEach(function (m) {
+        methodRows.push('<tr><td>退款 · ' + esc(methodName(m)) + '</td><td class="num">-' + money(daily.refundMethods[m]) + '</td></tr>');
+      });
+      if (!includeVoid && Number(daily.reversedIncome || 0) + Number(daily.reversedRefund || 0) > 0) {
+        methodRows.push('<tr><td><span style="color:var(--text-sub)">已冲销（作废单流水，已排除）</span></td>'
+          + '<td class="num"><span style="color:var(--text-sub)">收 ' + money(daily.reversedIncome)
+          + ' / 退 ' + money(daily.reversedRefund) + '</span></td></tr>');
+      }
+      const methods = methodRows.join('');
       document.getElementById('financeDaily').innerHTML =
         '<table class="compact"><thead><tr><th>项目</th><th class="num">金额 / 数量</th></tr></thead><tbody>'
         + '<tr><td>当日预约</td><td class="num">' + esc(daily.appointments) + '</td></tr>'
         + '<tr><td>当日到诊</td><td class="num">' + esc(daily.visits) + '</td></tr>'
-        + '<tr><td>当日开单</td><td class="num">' + esc(daily.bills) + '</td></tr>'
-        + (methods || '<tr><td>收款方式</td><td class="num">无</td></tr>') + '</tbody></table>';
+        + '<tr><td>当日开单' + (includeVoid ? '（含作废 ' + numOr0(daily.voidBillCount) + ' 张）' : '（不含作废）')
+        + '</td><td class="num">' + esc(daily.bills) + '</td></tr>'
+        + '<tr><td>当日收款 / 退款 / 净收</td><td class="num">' + money(daily.income) + ' / '
+        + money(daily.refund) + ' / <b>' + money(daily.net) + '</b></td></tr>'
+        + (methods || '<tr><td>收退款流水（按方式）</td><td class="num">无</td></tr>')
+        + '</tbody></table>';
       const table = function (obj) {
         const rows = Object.keys(obj || {}).map(function (k) {
           return '<tr><td>' + esc(k) + '</td><td class="num">' + money(obj[k]) + '</td></tr>';
@@ -7287,7 +8126,6 @@
         return '<table class="compact"><thead><tr><th>名称</th><th class="num">金额</th></tr></thead><tbody>'
           + (rows || '<tr><td colspan="2" class="empty">本期还没有数据</td></tr>') + '</tbody></table>';
       };
-      // 卡内用次级标题，不再套一层卡片标题（同一个卡片里两级标题会互相抢）
       document.getElementById('financeDoctor').innerHTML = '<div class="sub-title">医生业绩</div>' + table(ov.doctorPerformance);
       document.getElementById('financeItems').innerHTML = '<div class="sub-title">项目结构</div>' + table(ov.itemMix);
       document.getElementById('financeOutstanding').innerHTML = (out.rows || []).map(function (r) {
@@ -7295,9 +8133,18 @@
           + '<td class="num">' + money(r.receivable) + '</td><td class="num">' + money(r.paid) + '</td>'
           + '<td class="num">' + money(r.outstanding) + '</td></tr>';
       }).join('') || '<tr><td colspan="5" class="empty">没有欠费</td></tr>';
-    } catch (e) { cFail(e); }
+    } catch (e) {
+      cFail(e);
+      banner('danger', '对账报表加载失败：' + (e.message || '请稍后重试'), {
+        actionLabel: '重试', onAction: function () { loadFinance(true); }
+      });
+    }
   }
   window.loadFinance = loadFinance;
+  window.toggleFinanceVoid = function () {
+    state.financeIncludeVoid = !state.financeIncludeVoid;
+    loadFinance(true);
+  };
 
   // ==================== v7：库房耗材 ====================
   async function loadInventory(force) {
@@ -7591,7 +8438,7 @@
       + '</div>'
       + '<div class="field"><label>诊断 / 方案概述</label><input id="planDiagnosis" value="' + esc(p ? p.plan.diagnosis || '' : '') + '"></div>'
       + '<div class="field-row">'
-      + '<div class="field"><label>主诊医生</label><input id="planDoctor" value="' + esc(p ? p.plan.doctorName || '' : '') + '"></div>'
+      + '<div class="field"><label>主诊医生</label>' + doctorSelectHtml('planDoctor') + '</div>'
       + '<div class="field"><label>开始日期</label><input id="planStart" type="date" value="' + esc(p ? p.plan.startDate || '' : '') + '"></div>'
       + '<div class="field"><label>预计完成</label><input id="planEnd" type="date" value="' + esc(p ? p.plan.endDate || '' : '') + '"></div>'
       + '</div>'
@@ -7606,9 +8453,10 @@
       + '<button type="button" class="btn btn-ghost btn-sm" onclick="addPlanPay()">+ 增加一期</button>'
       + '<div id="planTotals" style="margin-top:14px"></div>';
     openModal(id ? '编辑治疗计划（草稿）' : '新建治疗计划', body,
-      '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
+      '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>'
       + `<button class="btn btn-primary" onclick="submitPlan('${id || ''}')">保存方案</button>`);
     refreshPlanTotals();
+    fillDoctorSelect('planDoctor', p ? p.plan.doctorName : '');
   };
 
   window.submitPlan = async function (id) {
@@ -7786,6 +8634,774 @@
         { method: 'POST', body: { reason: reason } });
       closeModal(); cOk('该期已豁免'); await openPlanDetail(planId); loadPlans(true);
     } catch (e) { modalError('planErr', e.message); }
+  };
+
+  // ==================== v44 会员等级 ====================
+  // 等级按累计实收自动升级（只升不降）；折扣只给「建议值」，真正落单由收银确认，
+  // 金额一旦落到账单就固化，后续改规则不影响历史单。
+
+  function memberDiscountText(rate) {
+    const r = Number(rate == null ? 1 : rate);
+    if (r >= 1) return '无折扣';
+    const tenths = Math.round(r * 100) / 10;
+    return (Number.isInteger(tenths) ? tenths : tenths.toFixed(1)) + ' 折';
+  }
+
+  async function loadMembers(force) {
+    if (!force && !beginLoad('members')) return;
+    const body = document.getElementById('memberRulesBody');
+    if (!body) return;
+    try {
+      await ensurePatients();
+      const sel = document.getElementById('memberPatient');
+      if (sel) {
+        const keep = sel.value;
+        sel.innerHTML = '<option value="">选择患者</option>' + patientOptions();
+        sel.value = keep;
+      }
+      const rules = await api('/api/v1/clinic/members/rules') || [];
+      body.innerHTML = rules.length ? rules.map(memberRuleRow).join('')
+        : '<tr><td colspan="7" class="empty">还没有会员规则，点右上角「新增等级」</td></tr>';
+    } catch (e) {
+      body.innerHTML = '<tr><td colspan="7" class="empty">' + esc(e.message || '加载失败') + '</td></tr>';
+    }
+  }
+
+  function memberRuleRow(r) {
+    const manage = has('clinic:member:manage');
+    let acts = manage ? `<button onclick="openMemberRuleModal('${r.id}')">编辑</button>` : '';
+    if (manage && r.status === 1) {
+      acts += `<button class="danger" onclick="disableMemberRule('${r.id}')">停用</button>`;
+    }
+    return '<tr>'
+      + '<td><b>' + esc(r.levelName) + '</b></td>'
+      + '<td>' + esc(r.levelCode) + '</td>'
+      + '<td class="num">' + Number(r.thresholdAmount || 0).toFixed(2) + '</td>'
+      + '<td class="num">' + memberDiscountText(r.discountRate) + '</td>'
+      + '<td class="num">' + Number(r.pointsRate == null ? 1 : r.pointsRate).toFixed(2) + ' 倍</td>'
+      + '<td>' + (r.status === 1 ? '<span class="tag tag-green">启用</span>'
+        : '<span class="tag tag-gray">停用</span>') + '</td>'
+      + '<td><div class="row-actions">' + (acts || '—') + '</div></td></tr>';
+  }
+
+  window.openMemberRuleModal = async function (id) {
+    let rule = null;
+    if (id) {
+      const rules = await api('/api/v1/clinic/members/rules') || [];
+      rule = rules.find(function (r) { return String(r.id) === String(id); });
+    }
+    const r = rule || {};
+    const body = '<div id="memberErr" class="login-error"></div>'
+      + '<div class="field-row">'
+      + '<div class="field"><label>等级编码 *</label><input id="memberCode" value="'
+      + esc(r.levelCode || '') + '" placeholder="如 PLATINUM（大写字母/数字/下划线）"></div>'
+      + '<div class="field"><label>等级名称 *</label><input id="memberName" value="'
+      + esc(r.levelName || '') + '" placeholder="如 铂金会员"></div>'
+      + '</div>'
+      + '<div class="field-row">'
+      + '<div class="field"><label>累计实收门槛（元）</label><input id="memberThreshold" type="number"'
+      + ' min="0" step="0.01" value="' + (r.thresholdAmount == null ? 0 : r.thresholdAmount) + '"></div>'
+      + '<div class="field"><label>折扣率</label><input id="memberRate" type="number"'
+      + ' min="0.01" max="1" step="0.01" value="' + (r.discountRate == null ? 1 : r.discountRate)
+      + '" placeholder="0.9 = 9 折"></div>'
+      + '</div>'
+      + '<div class="field-row">'
+      + '<div class="field"><label>积分倍率</label><input id="memberPoints" type="number" min="0.1"'
+      + ' step="0.1" value="' + (r.pointsRate == null ? 1 : r.pointsRate) + '"></div>'
+      + '<div class="field"><label>排序</label><input id="memberSort" type="number" step="1" value="'
+      + (r.sortNo == null ? 0 : r.sortNo) + '"></div>'
+      + '</div>'
+      + '<div class="field"><label>备注</label><input id="memberRemark" value="' + esc(r.remark || '') + '"></div>'
+      + '<div class="field-hint">折扣率填 0.9 表示 9 折；门槛含本数。改规则会按新门槛重算已有会员（只升不降）。</div>';
+    openModal(id ? '编辑会员等级' : '新增会员等级', body,
+      '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
+      + `<button class="btn btn-primary" onclick="submitMemberRule('${id || ''}')">保存</button>`);
+  };
+
+  window.submitMemberRule = async function (id) {
+    const body = {
+      levelCode: cval('memberCode'),
+      levelName: cval('memberName'),
+      thresholdAmount: Number(cval('memberThreshold') || 0),
+      discountRate: Number(cval('memberRate') || 1),
+      pointsRate: Number(cval('memberPoints') || 1),
+      sortNo: Number(cval('memberSort') || 0),
+      remark: cval('memberRemark') || null
+    };
+    try {
+      if (id) await api('/api/v1/clinic/members/rules/' + id, { method: 'PUT', body: body });
+      else await api('/api/v1/clinic/members/rules', { method: 'POST', body: body });
+      closeModal();
+      cOk(id ? '等级已更新' : '等级已新增');
+      loadMembers(true);
+    } catch (e) { modalError('memberErr', e.message); }
+  };
+
+  window.disableMemberRule = async function (id) {
+    if (!confirm('停用后新患者不再升到该等级；已有会员的等级与历史折扣不受影响，确认停用？')) return;
+    try {
+      await api('/api/v1/clinic/members/rules/' + id + '/disable', { method: 'POST' });
+      loadMembers(true);
+    } catch (e) { cFail(e); }
+  };
+
+  window.memberLookup = async function () {
+    const pid = cval('memberPatient');
+    const box = document.getElementById('memberResult');
+    if (!pid) return cOk('请先选择患者');
+    const amount = cval('memberAmount');
+    try {
+      const p = await api('/api/v1/clinic/members/patients/' + pid
+        + (amount ? '?amount=' + encodeURIComponent(amount) : ''));
+      box.innerHTML = '<div style="line-height:1.9">'
+        + '等级 <b>' + esc(p.levelName || '未评级') + '</b>（' + memberDiscountText(p.discountRate) + '）　'
+        + '累计实收 <b>' + Number(p.totalSpent || 0).toFixed(2) + '</b> 元'
+        + (p.nextLevelName ? '　距「' + esc(p.nextLevelName) + '」还差 <b>'
+          + Number(p.amountToNext || 0).toFixed(2) + '</b> 元' : '　已是最高等级')
+        + (p.suggestedDiscount != null ? '<br>本次 ' + Number(p.amount || 0).toFixed(2)
+          + ' 元建议优惠 <b>' + Number(p.suggestedDiscount).toFixed(2) + '</b> 元' : '')
+        + '</div>';
+    } catch (e) {
+      box.innerHTML = '<span style="color:#dc2626">' + esc(e.message || '查询失败') + '</span>';
+    }
+  };
+
+  window.loadMembers = loadMembers;
+
+  // ==================== v43 分诊叫号 ====================
+  // 队列就是 clinic_visit，号票由服务端统一分配。前端只负责叫号动作与展示，
+  // 「同诊室只能有一位叫号中」「重复点击不跳号」这两条规则在服务端强制。
+
+  const TRIAGE_STATUS = {
+    WAITING: ['候诊', 'tag-amber'], CALLED: ['叫号中', 'tag-blue'],
+    IN_TREATMENT: ['接诊中', 'tag-green'], SKIPPED: ['已过号', 'tag-gray'],
+    DONE: ['已完成', 'tag-green'], CANCELLED: ['已取消', 'tag-gray']
+  };
+  const TRIAGE_PRIORITY = { NORMAL: '普通', URGENT: '紧急', VIP: 'VIP' };
+
+  function triageTag(s) {
+    const m = TRIAGE_STATUS[s] || [s || '—', 'tag-gray'];
+    return '<span class="tag ' + m[1] + '">' + esc(m[0]) + '</span>';
+  }
+
+  function triagePriorityTag(p) {
+    const label = TRIAGE_PRIORITY[p] || '普通';
+    const cls = p === 'URGENT' ? 'tag-red' : (p === 'VIP' ? 'tag-amber' : 'tag-gray');
+    return '<span class="tag ' + cls + '">' + esc(label) + '</span>';
+  }
+
+  async function loadTriage(force) {
+    if (!force && !beginLoad('triage')) return;
+    const now = document.getElementById('triageNow');
+    const body = document.getElementById('triageBody');
+    if (!now || !body) return;
+    try {
+      const b = await api('/api/v1/clinic/triage');
+      now.innerHTML = triageNowHtml(b);
+      if (!b.items || !b.items.length) {
+        body.innerHTML = '<tr><td colspan="9" class="empty"><b>今天还没有患者到诊</b>'
+          + '前台登记到诊后会自动入队并分配号票</td></tr>';
+      } else {
+        body.innerHTML = b.items.map(triageRowHtml).join('');
+      }
+      const hint = document.getElementById('triageHint');
+      if (hint) {
+        hint.textContent = '候诊 ' + b.waiting + ' · 叫号 ' + b.called + ' · 接诊 ' + b.treating
+          + ' · 过号 ' + b.skipped + ' · 已完成 ' + b.done;
+      }
+    } catch (e) {
+      now.innerHTML = '<div class="empty">' + esc(e.message || '队列加载失败') + '</div>';
+      body.innerHTML = '';
+    }
+  }
+
+  function triageNowHtml(b) {
+    const cur = b.current;
+    const next = b.next;
+    let html = '<div class="section-title">当前叫号</div>';
+    if (!cur) {
+      html += '<div class="empty" style="padding:6px 0">还没开始叫号，点右上角「叫下一位」</div>';
+    } else {
+      html += '<div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap">'
+        + '<span style="font-size:34px;font-weight:700;color:var(--primary)">'
+        + (cur.queueNo == null ? '—' : cur.queueNo) + ' 号</span>'
+        + '<span style="font-size:18px;font-weight:600">' + esc(cur.patientName) + '</span>'
+        + '<span class="field-hint">'
+        + esc([cur.room, cur.doctorName].filter(Boolean).join(' · ') || '未指定诊室') + '</span>'
+        + '<span class="field-hint">叫号于 ' + esc(cdate(cur.calledAt)) + '</span>'
+        + '</div>';
+    }
+    if (next) {
+      html += '<div class="field-hint" style="margin-top:10px">下一位：'
+        + (next.queueNo == null ? '未入队' : next.queueNo + ' 号') + ' '
+        + esc(next.patientName) + '（' + esc(TRIAGE_PRIORITY[next.priority] || '普通') + '）</div>';
+    }
+    return html;
+  }
+
+  function triageRowHtml(i) {
+    const manage = has('clinic:triage:manage');
+    let acts = '';
+    if (manage) {
+      if (!i.queueNo) {
+        acts += `<button onclick="triageEnqueue('${i.visitId}')">补入队</button>`;
+      }
+      if (i.status === 'WAITING') {
+        acts += `<button onclick="triageCall('${i.visitId}')">叫号</button>`;
+        acts += `<button onclick="triageStatus('${i.visitId}','IN_TREATMENT')">接诊</button>`;
+        acts += `<button onclick="triagePriority('${i.visitId}','URGENT')">转紧急</button>`;
+        acts += `<button class="danger" onclick="triageStatus('${i.visitId}','CANCELLED')">取消</button>`;
+      } else if (i.status === 'CALLED') {
+        acts += `<button onclick="triageStatus('${i.visitId}','IN_TREATMENT')">接诊</button>`;
+        acts += `<button onclick="triageStatus('${i.visitId}','SKIPPED')">过号</button>`;
+        acts += `<button onclick="triagePriority('${i.visitId}','VIP')">转 VIP</button>`;
+      } else if (i.status === 'SKIPPED') {
+        acts += `<button onclick="triageStatus('${i.visitId}','CALLED')">重呼</button>`;
+        acts += `<button class="danger" onclick="triageStatus('${i.visitId}','CANCELLED')">取消</button>`;
+      } else if (i.status === 'IN_TREATMENT') {
+        acts += `<button onclick="triageStatus('${i.visitId}','DONE')">完成</button>`;
+      }
+    }
+    return '<tr>'
+      + '<td><b>' + (i.queueNo == null ? '—' : i.queueNo) + '</b></td>'
+      + '<td>' + esc(i.patientName) + (i.chartNo ? ' <span class="field-hint">' + esc(i.chartNo) + '</span>' : '') + '</td>'
+      + '<td>' + esc(i.doctorName || '—') + '</td>'
+      + '<td>' + esc(i.room || '—') + '</td>'
+      + '<td>' + triagePriorityTag(i.priority) + '</td>'
+      + '<td>' + triageTag(i.status)
+      + (i.skipCount ? ' <span class="field-hint">过号 ' + i.skipCount + ' 次</span>' : '') + '</td>'
+      + '<td>' + esc(cdate(i.checkInAt)) + '</td>'
+      + '<td>' + esc(cdate(i.calledAt)) + '</td>'
+      + '<td><div class="row-actions">' + (acts || '—') + '</div></td></tr>';
+  }
+
+  window.triageCallNext = async function () {
+    try {
+      const item = await api('/api/v1/clinic/triage/call-next', { method: 'POST' });
+      if (!item) {
+        cOk('队列已空，没有候诊患者');
+      } else {
+        cOk('请 ' + (item.queueNo == null ? '' : item.queueNo + ' 号 ') + item.patientName + ' 就诊');
+      }
+      loadTriage(true);
+    } catch (e) { cFail(e); }
+  };
+
+  window.triageCall = async function (id) {
+    try {
+      const item = await api('/api/v1/clinic/triage/visits/' + id + '/status',
+        { method: 'POST', body: { status: 'CALLED' } });
+      cOk('已叫号：' + (item.queueNo == null ? '' : item.queueNo + ' 号 ') + item.patientName);
+      loadTriage(true);
+    } catch (e) { cFail(e); }
+  };
+
+  window.triageStatus = async function (id, status) {
+    if (status === 'CANCELLED' && !confirm('取消后该患者不再出现在叫号队列里，确认取消？')) return;
+    try {
+      await api('/api/v1/clinic/triage/visits/' + id + '/status',
+        { method: 'POST', body: { status: status } });
+      loadTriage(true);
+    } catch (e) { cFail(e); }
+  };
+
+  window.triagePriority = async function (id, priority) {
+    try {
+      await api('/api/v1/clinic/triage/visits/' + id + '/priority',
+        { method: 'POST', body: { priority: priority } });
+      cOk('已调整为' + (TRIAGE_PRIORITY[priority] || priority) + '，下次叫号优先');
+      loadTriage(true);
+    } catch (e) { cFail(e); }
+  };
+
+  window.triageEnqueue = async function (id) {
+    try {
+      const item = await api('/api/v1/clinic/triage/visits/' + id + '/enqueue', { method: 'POST' });
+      cOk('已补入队：' + item.queueNo + ' 号');
+      loadTriage(true);
+    } catch (e) { cFail(e); }
+  };
+
+  window.loadTriage = loadTriage;
+
+  // ==================== v42 处置单 ====================
+  // 处置单 = 本次就诊「实际做了什么 + 该收多少钱」。金额与技耗拆分一律以服务端为准：
+  // 前端只做本地预览，保存/收费时由后端重算并校验，避免价目调价或手填数字导致的错账。
+
+  const TREAT_STATUS = {
+    DRAFT: ['草稿', 'tag-gray'], CONFIRMED: ['已确认', 'tag-blue'],
+    IN_PROGRESS: ['处置中', 'tag-amber'], COMPLETED: ['已完成', 'tag-green'],
+    CHARGED: ['已收费', 'tag-green'], VOID: ['已作废', 'tag-gray']
+  };
+
+  function treatStatusTag(s) {
+    const m = TREAT_STATUS[s] || [s || '—', 'tag-gray'];
+    return '<span class="tag ' + m[1] + '">' + esc(m[0]) + '</span>';
+  }
+
+  function treatStatusText(s) {
+    return (TREAT_STATUS[s] || [s || '—'])[0];
+  }
+
+  function treatMoney(v) { return Number(v || 0).toFixed(2); }
+
+  function treatBillTag(s) {
+    const map = {
+      UNPAID: ['未收款', 'tag-red'], PARTIAL: ['部分收款', 'tag-amber'],
+      PAID: ['已结清', 'tag-green'], REFUNDED: ['已退款', 'tag-blue'], VOID: ['已作废', 'tag-gray']
+    };
+    const m = map[s] || [s || '—', 'tag-gray'];
+    return '<span class="tag ' + m[1] + '">' + esc(m[0]) + '</span>';
+  }
+
+  async function loadTreatmentOrders(force) {
+    if (!force && !beginLoad('treatments')) return;
+    const body = document.getElementById('treatBody');
+    if (!body) return;
+    body.innerHTML = '<tr><td colspan="9" class="empty">加载中…</td></tr>';
+    try {
+      await ensurePatients();
+      const q = new URLSearchParams();
+      if (cval('treatPatient')) q.set('patientId', cval('treatPatient'));
+      if (cval('treatStatus')) q.set('status', cval('treatStatus'));
+      const list = await api('/api/v1/clinic/treatment-orders?' + q.toString()) || [];
+      const sel = document.getElementById('treatPatient');
+      if (sel) {
+        const keep = sel.value;
+        sel.innerHTML = '<option value="">全部患者</option>' + patientOptions();
+        sel.value = keep;
+      }
+      body.innerHTML = list.length ? list.map(treatRowHtml).join('')
+        : '<tr><td colspan="9" class="empty"><b>还没有处置单</b>'
+          + '点右上角「新建处置单」，把这次做了什么和该收多少钱一次记清</td></tr>';
+    } catch (e) {
+      body.innerHTML = '<tr><td colspan="9" class="empty">' + esc(e.message || '加载失败') + '</td></tr>';
+    }
+  }
+
+  function treatRowHtml(o) {
+    const canManage = has('clinic:treatment:manage');
+    let acts = `<button onclick="openTreatmentOrderDetail('${o.id}')">查看</button>`;
+    if (canManage) {
+      if (o.status === 'DRAFT') {
+        acts += `<button onclick="openTreatmentOrderModal('${o.id}')">编辑</button>`;
+        acts += `<button onclick="treatSetStatus('${o.id}','CONFIRMED')">确认</button>`;
+      } else if (o.status === 'CONFIRMED') {
+        acts += `<button onclick="openTreatmentOrderModal('${o.id}')">编辑</button>`;
+        acts += `<button onclick="treatSetStatus('${o.id}','IN_PROGRESS')">开始处置</button>`;
+      } else if (o.status === 'IN_PROGRESS') {
+        acts += `<button onclick="openTreatmentOrderModal('${o.id}')">编辑</button>`;
+        acts += `<button onclick="treatSetStatus('${o.id}','COMPLETED')">完成</button>`;
+      } else if (o.status === 'COMPLETED') {
+        acts += `<button onclick="openTreatChargeModal('${o.id}')">收费</button>`;
+      }
+      if (o.status !== 'VOID') {
+        acts += `<button class="danger" onclick="treatVoid('${o.id}')">作废</button>`;
+      }
+    }
+    return '<tr>'
+      + '<td><b>' + esc(o.orderNo) + '</b></td>'
+      + '<td>' + esc(pname(o.clinicPatientId)) + '</td>'
+      + '<td>' + esc(o.title || '—') + '</td>'
+      + '<td class="num">' + treatMoney(o.totalAmount) + '</td>'
+      + '<td class="num">' + treatMoney(o.techAmount) + '</td>'
+      + '<td class="num">' + treatMoney(o.materialAmount) + '</td>'
+      + '<td class="num">' + treatMoney(o.receivable) + '</td>'
+      + '<td>' + treatStatusTag(o.status) + '</td>'
+      + '<td><div class="row-actions">' + acts + '</div></td></tr>';
+  }
+
+  // ---- 开单 / 改单弹窗 ----
+
+  window.loadTreatmentOrders = loadTreatmentOrders;
+
+  function treatDatalistHtml() {
+    const list = state.chargeItems || [];
+    if (!list.length) return '';
+    return '<datalist id="dl-treatItems">' + list.map(function (c) {
+      return '<option value="' + esc(c.name) + '" data-id="' + esc(String(c.id)) + '"'
+        + ' data-price="' + esc(String(c.outpatientPrice == null ? 0 : c.outpatientPrice)) + '"'
+        + ' data-tech="' + esc(String(c.techFee == null ? 0 : c.techFee)) + '"'
+        + ' data-mat="' + esc(String(c.materialFee == null ? 0 : c.materialFee)) + '"'
+        + ' data-kind="' + esc(c.itemKind || '') + '"'
+        + ' data-unit="' + esc(c.billingUnit || '') + '"></option>';
+    }).join('') + '</datalist>';
+  }
+
+  function treatItemRowHtml(it) {
+    it = it || {};
+    const id = it.chargeItemId ? String(it.chargeItemId) : '';
+    const price = it.unitPrice == null ? 0 : it.unitPrice;
+    const locked = id ? ' readonly style="background:#f3f4f6" title="按价目表计价，单价不可修改"' : '';
+    const lockedSplit = id ? ' readonly style="background:#f3f4f6" title="按价目拆分自动计算"' : '';
+    return '<div data-treat-item class="treat-item-row"' + (id ? ' data-charge-item-id="' + esc(id) + '"' : '') + '>'
+      + '<input class="ti-name" list="dl-treatItems" oninput="onTreatItemPick(this)"'
+      + ' value="' + esc(it.itemName || '') + '" placeholder="输入或选择价目项目">'
+      + '<input class="ti-tooth" value="' + esc(it.toothCode || '') + '" placeholder="牙位">'
+      + '<input class="ti-qty" type="number" value="' + (it.quantity || 1) + '" min="0.01" step="0.01" placeholder="数量">'
+      + '<input class="ti-price" type="number" value="' + price + '" min="0" step="0.01" placeholder="单价"' + locked + '>'
+      + '<input class="ti-tech" type="number" min="0" step="0.01" placeholder="技术费"'
+      + ' title="手工项可填本行技术费；引用价目时按价目拆分自动计算"'
+      + (id ? '' : ' value="' + (it.techFee == null || it.techFee === '' ? '' : it.techFee) + '"') + lockedSplit + '>'
+      + '<input class="ti-mat" type="number" min="0" step="0.01" placeholder="材料费"'
+      + (id ? '' : ' value="' + (it.materialFee == null || it.materialFee === '' ? '' : it.materialFee) + '"') + lockedSplit + '>'
+      + '<button type="button" class="rm" title="删除该行"'
+      + ' onclick="this.closest(\'[data-treat-item]\').remove();refreshTreatPreview()">&times;</button>'
+      + '</div>';
+  }
+
+  window.onTreatItemPick = function (input) {
+    const row = input.closest('[data-treat-item]');
+    if (!row) return;
+    const name = input.value.trim();
+    const options = document.querySelectorAll('#dl-treatItems option');
+    let hit = null;
+    for (let i = 0; i < options.length; i++) {
+      if (options[i].value === name) { hit = options[i]; break; }
+    }
+    const price = row.querySelector('.ti-price');
+    const tech = row.querySelector('.ti-tech');
+    const mat = row.querySelector('.ti-mat');
+    if (hit) {
+      row.dataset.chargeItemId = hit.getAttribute('data-id') || '';
+      price.value = hit.getAttribute('data-price') || '0';
+      price.readOnly = true;
+      price.style.background = '#f3f4f6';
+      price.title = '按价目表计价，单价不可修改';
+      // 引用价目后技耗由服务端按价目拆分，这里锁定输入避免两套数字打架
+      [tech, mat].forEach(function (el) {
+        el.value = '';
+        el.readOnly = true;
+        el.style.background = '#f3f4f6';
+      });
+    } else {
+      delete row.dataset.chargeItemId;
+      price.readOnly = false;
+      price.style.background = '';
+      price.title = '';
+      [tech, mat].forEach(function (el) {
+        el.readOnly = false;
+        el.style.background = '';
+      });
+    }
+    refreshTreatPreview();
+  };
+
+  function collectTreatItems() {
+    const out = [];
+    document.querySelectorAll('#treatItems [data-treat-item]').forEach(function (row) {
+      const name = row.querySelector('.ti-name').value.trim();
+      const chargeItemId = row.dataset.chargeItemId || null;
+      if (!name && !chargeItemId) return;
+      const item = {
+        chargeItemId: chargeItemId,
+        toothCode: row.querySelector('.ti-tooth').value.trim() || null,
+        itemName: chargeItemId ? null : name,
+        quantity: Number(row.querySelector('.ti-qty').value || 0),
+        unitPrice: Number(row.querySelector('.ti-price').value || 0)
+      };
+      if (!chargeItemId) {
+        const t = row.querySelector('.ti-tech').value;
+        const m = row.querySelector('.ti-mat').value;
+        if (t !== '') item.techFee = Number(t);
+        if (m !== '') item.materialFee = Number(m);
+      }
+      out.push(item);
+    });
+    return out;
+  }
+
+  /** 本地金额预估：与后端口径一致（价目的技耗拆分 × 数量；手工项不填拆分则全额计技术费）。 */
+  function treatLocalAmounts() {
+    let total = 0, tech = 0, mat = 0;
+    document.querySelectorAll('#treatItems [data-treat-item]').forEach(function (row) {
+      const qty = Number(row.querySelector('.ti-qty').value || 0);
+      const price = Number(row.querySelector('.ti-price').value || 0);
+      const amount = Math.round(qty * price * 100) / 100;
+      total += amount;
+      const id = row.dataset.chargeItemId;
+      if (id) {
+        const opt = document.querySelector('#dl-treatItems option[data-id="' + id + '"]');
+        const ut = opt ? Number(opt.getAttribute('data-tech') || 0) : 0;
+        const um = opt ? Number(opt.getAttribute('data-mat') || 0) : 0;
+        if (ut + um > 0 && Math.abs(ut + um - price) < 0.005) {
+          tech += ut * qty;
+          mat += um * qty;
+        } else {
+          tech += amount;
+        }
+      } else {
+        const t = Number(row.querySelector('.ti-tech').value || 0);
+        const m = Number(row.querySelector('.ti-mat').value || 0);
+        if (t || m) { tech += t; mat += m; } else { tech += amount; }
+      }
+    });
+    return { total: total, tech: tech, mat: mat };
+  }
+
+  window.refreshTreatPreview = function (server) {
+    const el = document.getElementById('treatTotals');
+    if (!el) return;
+    let total, tech, mat;
+    if (server) {
+      total = Number(server.totalAmount || 0);
+      tech = Number(server.techAmount || 0);
+      mat = Number(server.materialAmount || 0);
+    } else {
+      const amounts = treatLocalAmounts();
+      total = amounts.total;
+      tech = amounts.tech;
+      mat = amounts.mat;
+    }
+    const discount = Number(cval('treatDiscount') || 0);
+    const receivable = Math.max(total - discount, 0);
+    el.innerHTML = '合计 <b>' + treatMoney(total) + '</b>　技术费 <b>' + treatMoney(tech)
+      + '</b>　材料费 <b>' + treatMoney(mat) + '</b>　应收 <b>' + treatMoney(receivable) + '</b>'
+      + (server ? ' <span class="tag tag-green">服务端已核对</span>'
+        : ' <span class="field-hint">本地预估，保存时以服务端为准</span>');
+  };
+
+  /** 选患者后按会员等级给建议折扣；只是建议，仍由前台确认后写进优惠金额。 */
+  window.loadTreatMemberHint = async function () {
+    const box = document.getElementById('treatMemberHint');
+    if (!box) return;
+    const pid = cval('treatPatientSel');
+    if (!pid) { box.textContent = ''; return; }
+    const amounts = treatLocalAmounts();
+    try {
+      const p = await api('/api/v1/clinic/members/patients/' + pid
+        + (amounts.total > 0 ? '?amount=' + amounts.total.toFixed(2) : ''));
+      if (!p.levelCode) { box.textContent = ''; return; }
+      const suggest = Number(p.suggestedDiscount || 0);
+      box.innerHTML = '会员 <b>' + esc(p.levelName) + '</b>（' + memberDiscountText(p.discountRate)
+        + '）　累计实收 ' + Number(p.totalSpent || 0).toFixed(2) + ' 元'
+        + (suggest > 0 ? '　建议优惠 <b>' + suggest.toFixed(2) + '</b> 元 '
+          + `<button type="button" class="btn btn-ghost" onclick="applyMemberDiscount(${suggest})">应用</button>` : '');
+    } catch (e) { box.textContent = ''; }
+  };
+
+  window.applyMemberDiscount = function (amount) {
+    const el = document.getElementById('treatDiscount');
+    if (!el) return;
+    el.value = Number(amount).toFixed(2);
+    refreshTreatPreview();
+    loadTreatMemberHint();
+  };
+
+  window.addTreatItem = function () {
+    const box = document.getElementById('treatItems');
+    if (!box) return;
+    box.insertAdjacentHTML('beforeend', treatItemRowHtml({}));
+    refreshTreatPreview();
+  };
+
+  window.treatQuote = async function () {
+    const items = collectTreatItems();
+    if (!items.length) return modalError('treatErr', '请先添加至少一条处置明细');
+    try {
+      const q = await api('/api/v1/clinic/treatment-orders/quote', {
+        method: 'POST',
+        body: { discountAmount: Number(cval('treatDiscount') || 0), items: items }
+      });
+      refreshTreatPreview(q);
+      modalError('treatErr', '');
+    } catch (e) { modalError('treatErr', e.message); }
+  };
+
+  window.openTreatmentOrderModal = async function (id) {
+    await ensurePatients();
+    await ensureChargeItems();
+    let d = null;
+    if (id) {
+      try {
+        d = await api('/api/v1/clinic/treatment-orders/' + id);
+        const o = d.order;
+        if (o.status === 'COMPLETED' || o.status === 'VOID'
+          || (o.status === 'CHARGED' && d.bill && d.bill.status !== 'VOID')) {
+          cOk('该处置单已进入' + treatStatusText(o.status) + '，只能查看');
+          return openTreatmentOrderDetail(id);
+        }
+      } catch (e) { return cFail(e); }
+    }
+    const o = d ? d.order : {};
+    const rows = d ? d.records.map(function (r) {
+      return {
+        chargeItemId: r.chargeItemId, itemName: r.itemName, toothCode: r.toothCode,
+        quantity: r.quantity, unitPrice: r.unitPrice,
+        // 手工项带上原拆分，引用价目的行由服务端按价目重算
+        techFee: r.chargeItemId ? null : r.techFee,
+        materialFee: r.chargeItemId ? null : r.materialFee
+      };
+    }) : [{}];
+    const body = '<div id="treatErr" class="login-error"></div>'
+      + '<div class="section-title">单据信息</div>'
+      + '<div class="field-row">'
+      + '<div class="field"><label>患者 *</label><select id="treatPatientSel" onchange="loadTreatMemberHint()">'
+      + '<option value="">请选择患者</option>' + patientOptions(o.clinicPatientId) + '</select>'
+      + '<div id="treatAllergy"></div></div>'
+      + '<div class="field"><label>处置摘要</label><input id="treatTitle"'
+      + ' value="' + esc(o.title || '') + '" placeholder="留空自动取前几个项目名"></div>'
+      + '</div>'
+      + '<div class="field-row">'
+      + '<div class="field"><label>执行医生</label>' + doctorSelectHtml('treatDoctor') + '</div>'
+      + '<div class="field"><label>优惠金额</label><input id="treatDiscount" type="number" min="0"'
+      + ' step="0.01" value="' + (o.discountAmount == null ? 0 : o.discountAmount) + '"></div>'
+      + '</div>'
+      + '<div class="field"><label>备注</label><input id="treatRemark"'
+      + ' value="' + esc(o.remark || '') + '"></div>'
+      + '<div class="section-title">处置明细（技耗分离）</div>'
+      + '<div class="field-hint">引用价目时按价目拆分技术费/材料费；手工项不填拆分则全额计入技术费，'
+      + '填了就必须与「数量 × 单价」一致。</div>'
+      + '<div class="treat-items-head"><span>项目</span><span>牙位</span><span>数量</span>'
+      + '<span>单价</span><span>技术费</span><span>材料费</span><span></span></div>'
+      + '<div id="treatItems" oninput="refreshTreatPreview()" onchange="refreshTreatPreview()">'
+      + rows.map(treatItemRowHtml).join('') + '</div>'
+      + '<button type="button" class="btn btn-ghost btn-sm" onclick="addTreatItem()">+ 增加一行</button>'
+      + '<div id="treatTotals" style="margin-top:14px;font-size:13px"></div>'
+      + '<div id="treatMemberHint" class="field-hint" style="margin-top:8px"></div>'
+      + treatDatalistHtml();
+    openModal(id ? '编辑处置单' : '新建处置单', body,
+      '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
+      + '<button class="btn btn-ghost" onclick="treatQuote()">服务端报价</button>'
+      + `<button class="btn btn-primary" onclick="submitTreatmentOrder('${id || ''}')">保存</button>`,
+      'wide');
+    refreshTreatPreview();
+    loadTreatMemberHint();
+    fillDoctorSelect('treatDoctor', o.doctorName || '');
+    uxBindAllergyBanner('treatPatientSel', 'treatAllergy');
+  };
+
+  window.submitTreatmentOrder = async function (id) {
+    if (uxAllergyGate()) return modalError('treatErr', uxAllergyGate());
+    const items = collectTreatItems();
+    if (!items.length) return modalError('treatErr', '请至少添加一条处置明细');
+    const body = {
+      clinicPatientId: cval('treatPatientSel') || null,
+      title: cval('treatTitle') || null,
+      doctorName: cval('treatDoctor') || null,
+      discountAmount: Number(cval('treatDiscount') || 0),
+      remark: cval('treatRemark') || null,
+      items: items
+    };
+    try {
+      if (id) await api('/api/v1/clinic/treatment-orders/' + id, { method: 'PUT', body: body });
+      else await api('/api/v1/clinic/treatment-orders', { method: 'POST', body: body });
+      closeModal();
+      cOk(id ? '处置单已更新' : '处置单已创建，确认后即可开始处置');
+      loadTreatmentOrders(true);
+    } catch (e) { modalError('treatErr', e.message); }
+  };
+
+  // ---- 详情 ----
+
+  window.openTreatmentOrderDetail = async function (id) {
+    await ensurePatients();
+    let d;
+    try { d = await api('/api/v1/clinic/treatment-orders/' + id); } catch (e) { return cFail(e); }
+    const o = d.order;
+    const canManage = has('clinic:treatment:manage');
+    let html = '<div id="treatErr" class="login-error"></div>'
+      + `<div class="section-title">${esc(o.orderNo)} · ${esc(o.title || '处置单')} ${treatStatusTag(o.status)}</div>`
+      + `<div>患者：<b>${esc(pname(o.clinicPatientId))}</b>　医生：${esc(o.doctorName || '—')}　`
+      + `创建：${esc(cdate(o.createdAt))}</div>`
+      + `<div style="margin-top:6px">合计 <b>${treatMoney(o.totalAmount)}</b>　`
+      + `技术费 <b>${treatMoney(o.techAmount)}</b>　材料费 <b>${treatMoney(o.materialAmount)}</b>　`
+      + `优惠 ${treatMoney(o.discountAmount)}　应收 <b>${treatMoney(o.receivable)}</b></div>`
+      + (o.remark ? `<div class="field-hint" style="margin-top:6px">${esc(o.remark)}</div>` : '')
+      + '<div class="section-title">处置明细</div>'
+      + '<div class="tbl-wrap"><table class="compact"><thead><tr><th>牙位</th><th>项目</th>'
+      + '<th>类型</th><th class="num">数量</th><th class="num">单价</th><th class="num">技术费</th>'
+      + '<th class="num">材料费</th><th class="num">金额</th><th>执行时间</th></tr></thead><tbody>'
+      + (d.records.length ? d.records.map(function (r) {
+        return '<tr><td>' + esc(r.toothCode || '—') + '</td>'
+          + '<td>' + esc(r.itemName) + '</td>'
+          + '<td>' + esc(treatKindText(r.itemKind)) + '</td>'
+          + '<td class="num">' + r.quantity + '</td>'
+          + '<td class="num">' + treatMoney(r.unitPrice) + '</td>'
+          + '<td class="num">' + treatMoney(r.techFee) + '</td>'
+          + '<td class="num">' + treatMoney(r.materialFee) + '</td>'
+          + '<td class="num">' + treatMoney(r.amount) + '</td>'
+          + '<td>' + esc(cdate(r.executedAt)) + '</td></tr>';
+      }).join('') : '<tr><td colspan="9" class="empty">没有明细</td></tr>')
+      + '</tbody></table></div>';
+    if (d.bill) {
+      html += '<div class="section-title">收费单</div>'
+        + `<div>${esc(d.bill.billNo)}　${treatBillTag(d.bill.status)}　`
+        + `应收 ${treatMoney(d.bill.receivable)}　已收 ${treatMoney(d.bill.paidAmount)}　`
+        + `已退 ${treatMoney(d.bill.refundedAmount)}</div>`
+        + '<div class="field-hint">账单作废后可回到「已完成」重收；已收款的账单需先退款再作废。</div>';
+    }
+    let foot = '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>';
+    if (canManage) {
+      if (o.status === 'DRAFT') foot += `<button class="btn btn-primary" onclick="treatSetStatus('${o.id}','CONFIRMED')">确认</button>`;
+      if (o.status === 'CONFIRMED') foot += `<button class="btn btn-primary" onclick="treatSetStatus('${o.id}','IN_PROGRESS')">开始处置</button>`;
+      if (o.status === 'IN_PROGRESS') foot += `<button class="btn btn-primary" onclick="treatSetStatus('${o.id}','COMPLETED')">完成处置</button>`;
+      if (o.status === 'COMPLETED') foot += `<button class="btn btn-primary" onclick="openTreatChargeModal('${o.id}')">收费</button>`;
+      if (o.status !== 'VOID') foot += `<button class="btn btn-ghost" onclick="treatVoid('${o.id}')">作废</button>`;
+    }
+    openModal('处置单详情', html, foot, 'wide');
+  };
+
+  function treatKindText(k) {
+    const map = { SERVICE: '诊疗', TECH: '技工', MATERIAL: '耗材' };
+    return map[k] || k || '—';
+  }
+
+  window.treatSetStatus = async function (id, status) {
+    if (status === 'COMPLETED' && !confirm('确认本次处置已完成？完成后明细将锁定，只能收费或作废。')) return;
+    try {
+      await api('/api/v1/clinic/treatment-orders/' + id + '/status',
+        { method: 'POST', body: { status: status } });
+      closeModal();
+      cOk('状态已更新为「' + treatStatusText(status) + '」');
+      loadTreatmentOrders(true);
+    } catch (e) { cFail(e); modalError('treatErr', e.message); }
+  };
+
+  window.treatVoid = async function (id) {
+    if (!confirm('作废只改状态、不删数据，确认作废这张处置单？')) return;
+    try {
+      await api('/api/v1/clinic/treatment-orders/' + id + '/void', { method: 'POST' });
+      closeModal(); cOk('处置单已作废'); loadTreatmentOrders(true);
+    } catch (e) { cFail(e); modalError('treatErr', e.message); }
+  };
+
+  // ---- 收费 ----
+
+  window.openTreatChargeModal = async function (id) {
+    let d;
+    try { d = await api('/api/v1/clinic/treatment-orders/' + id); } catch (e) { return cFail(e); }
+    const o = d.order;
+    openModal('处置单收费', '<div id="treatErr" class="login-error"></div>'
+      + `<div>患者：<b>${esc(pname(o.clinicPatientId))}</b>　合计 ${treatMoney(o.totalAmount)}　`
+      + `技术费 ${treatMoney(o.techAmount)} / 材料费 ${treatMoney(o.materialAmount)}</div>`
+      + '<div class="field-row" style="margin-top:10px">'
+      + '<div class="field"><label>优惠金额</label><input id="treatChargeDiscount" type="number"'
+      + ' min="0" step="0.01" value="' + (o.discountAmount == null ? 0 : o.discountAmount) + '"></div>'
+      + '<div class="field"><label>代金券码（可选）</label><input id="treatChargeCoupon"></div>'
+      + '</div>'
+      + '<div class="field-row">'
+      + '<div class="field"><label>使用积分（可选）</label><input id="treatChargePoints" type="number" min="0" step="1"></div>'
+      + '<div class="field"><label>备注</label><input id="treatChargeRemark" placeholder="默认记处置单号"></div>'
+      + '</div>'
+      + '<div class="field-hint">确认后金额固化并生成收费单；重复点击不会重复收费。'
+      + '需要改结构时先退款并作废收费单，再回来重收。</div>',
+      '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
+      + `<button class="btn btn-primary" onclick="treatConfirmCharge('${id}')">确认收费</button>`);
+  };
+
+  window.treatConfirmCharge = async function (id) {
+    const body = { discountAmount: Number(cval('treatChargeDiscount') || 0) };
+    if (cval('treatChargeCoupon')) body.couponCode = cval('treatChargeCoupon');
+    if (cval('treatChargePoints')) body.pointsUsed = Number(cval('treatChargePoints'));
+    if (cval('treatChargeRemark')) body.remark = cval('treatChargeRemark');
+    try {
+      const r = await api('/api/v1/clinic/treatment-orders/' + id + '/charge',
+        { method: 'POST', body: body });
+      closeModal();
+      cOk('已生成收费单 ' + r.bill.billNo + '，应收 ' + treatMoney(r.bill.receivable));
+      loadTreatmentOrders(true);
+    } catch (e) { modalError('treatErr', e.message); }
   };
 
   // ---------------- 患者档案 / 电子病历批量导入 ----------------
@@ -8039,15 +9655,15 @@
     try {
       const today = new Date().toISOString().slice(0, 10);
       const body = '<div id="oeErr" class="login-error"></div>'
-        + '<div class="field"><label>患者 *</label><select id="oeFormPatient"></select></div>'
+        + '<div class="field"><label>患者 *</label><select id="oeFormPatient"></select><div id="oeAllergy"></div></div>'
         + '<div class="field-row">'
         + '<div class="field"><label>检查日期 *</label><input id="oeDate" type="date" value="' + today + '"></div>'
         + '<div class="field"><label>口腔健康程度 *</label><select id="oeHealth">'
-        + '<option value="良好">良好</option><option value="健康">健康</option>'
+        + '<option value="良好">良好</option>'
         + '<option value="一般">一般</option><option value="不佳">不佳</option>'
         + '</select></div></div>'
         + '<div class="field-row">'
-        + '<div class="field"><label>医生</label><input id="oeDoctor" placeholder="王医生"></div>'
+        + '<div class="field"><label>医生</label>' + doctorSelectHtml('oeDoctor') + '</div>'
         + '<div class="field"><label>下次复查</label><input id="oeFollowup" type="date"></div></div>'
         + '<div class="field"><label>备注</label><input id="oeNote" placeholder="总体检查结论"></div>'
         + '<div class="card-title" style="margin-top:12px">逐牙发现（FDI 牙位）</div>'
@@ -8061,6 +9677,8 @@
       // 患者下拉必须在弹窗挂到 DOM 之后再填充：提前填 getElementById 拿到 null，
       // 下拉只剩空壳（这就是"新增口腔检查患者下拉为空"那个 bug 的根因，两边都改过，别又丢掉）
       await fillPatientSelect('oeFormPatient');
+      fillDoctorSelect('oeDoctor', '');
+      uxBindAllergyBanner('oeFormPatient', 'oeAllergy');
     } catch (e) { cFail(e); }
   };
 
@@ -8119,6 +9737,7 @@
 
   window.submitOralExam = async function () {
     try {
+      if (uxAllergyGate()) { modalError('oeErr', uxAllergyGate()); return; }
       const patientId = cval('oeFormPatient');
       if (!patientId) { modalError('oeErr', '请选择患者'); return; }
       const findings = [];
@@ -8149,6 +9768,7 @@
           examDate: cval('oeDate') || null,
           healthLevel: cval('oeHealth'),
           doctorName: cval('oeDoctor') || null,
+          doctorId: doctorIdByName(cval('oeDoctor')),
           nextFollowup: cval('oeFollowup') || null,
           note: cval('oeNote') || null,
           findings: findings
@@ -8201,7 +9821,8 @@
   };
   const IM = {
     study: null, annos: [], report: null, tool: '', pending: [],
-    zoom: 1, rotate: 0, bright: 100, contrast: 100, baseW: 0, imageUrl: null
+    zoom: 1, rotate: 0, bright: 100, contrast: 100, baseW: 0, imageUrl: null,
+    aiRows: []
   };
 
   function imTypeLabel(t) { return IM_TYPES[t] || t || '—'; }
@@ -8408,7 +10029,11 @@
         + '>' + esc(r.conclusion || '') + '</textarea></div>'
         + '<div class="field"><label>处理建议</label><textarea id="imSuggestion" rows="3"' + (canManage ? '' : ' disabled')
         + '>' + esc(r.suggestion || '') + '</textarea></div>'
-        + '<div class="field-hint">AI 影像辅助分析需接入影像模型；未接入时以医生结论为准，不做自动填充。</div>'
+        + '<div class="card-title" style="margin-top:12px">AI 辅助分析</div>'
+        + '<div class="field-hint" id="imAiHint">AI 仅作辅助，最终以医生诊断为准；边车未接入时不生成结论。</div>'
+        + (canManage ? '<div style="margin-top:6px"><button type="button" class="btn btn-ghost"'
+          + ' onclick="imRunAi()">AI 推理</button></div>' : '')
+        + '<div id="imAiList" style="margin-top:6px"></div>'
         + '<div class="card-title" style="margin-top:12px">标注（<span id="imAnnoCount">'
         + IM.annos.length + '</span> 条）</div>'
         + '<div id="imAnnoList"></div>'
@@ -8426,6 +10051,7 @@
       document.getElementById('imWrap').onclick = imStageClick;
       imRenderAnnos();
       imRenderAnnoList();
+      imLoadAi();
 
       const headers = {};
       if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
@@ -8686,6 +10312,227 @@
     win.print();
   };
 
+  // ==================== v46 影像 AI 推理与纠错（可选边车，未接入不影响人工阅片） ====================
+  const IM_AI_STATUS = {
+    PENDING: ['推理中', 'tag-blue'], SUCCESS: ['已完成', 'tag-green'],
+    FAILED: ['失败', 'tag-red'], UNAVAILABLE: ['未接入', 'tag-gray']
+  };
+  const IM_AI_MODALITIES = ['PANORAMIC', 'CEPH', 'INTRAORAL', 'PERIAPICAL', 'CBCT', 'OTHER'];
+
+  function imPrettyJson(text) {
+    if (!text) return '';
+    try { return JSON.stringify(JSON.parse(text), null, 2); } catch (e) { return String(text); }
+  }
+
+  async function imLoadAi() {
+    const box = document.getElementById('imAiList');
+    const hint = document.getElementById('imAiHint');
+    if (!box || !IM.study) return;
+    try {
+      const st = await api('/api/v1/clinic/imaging/ai/status');
+      if (hint) {
+        hint.textContent = st && st.sidecarConfigured
+          ? 'AI 结论仅供参考，最终以医生诊断为准；纠错只追加留痕。'
+          : '影像 AI 边车未接入：人工阅片不受影响，发起推理会记录为「未接入」。';
+      }
+      IM.aiRows = await api('/api/v1/clinic/imaging/ai/studies/' + IM.study.id + '/inferences') || [];
+      imRenderAi();
+    } catch (e) {
+      if (hint) hint.textContent = 'AI 记录加载失败：' + e.message;
+    }
+  }
+  window.imLoadAi = imLoadAi;
+
+  function imRenderAi() {
+    const box = document.getElementById('imAiList');
+    if (!box) return;
+    const rows = IM.aiRows || [];
+    if (!rows.length) {
+      box.innerHTML = '<div class="field-hint">还没有 AI 推理记录。</div>';
+      return;
+    }
+    const canManage = has('imaging:manage');
+    const canExport = has('clinic:imaging:ai:export');
+    box.innerHTML = rows.map(function (r) {
+      const st = IM_AI_STATUS[r.status] || [r.status || '—', 'tag-gray'];
+      const head = '<div style="display:flex;justify-content:space-between;gap:8px">'
+        + '<span><b>' + esc(r.modelCode || '自动匹配') + '</b>'
+        + (r.modelVersion ? ' · ' + esc(r.modelVersion) : '') + '</span>'
+        + '<span class="tag ' + st[1] + '">' + esc(st[0]) + '</span></div>';
+      const meta = '<div class="field-hint">' + esc(r.createdAt || '—')
+        + (r.latencyMs != null ? ' · ' + esc(r.latencyMs) + ' ms' : '')
+        + (r.confidence != null ? ' · 置信度 ' + esc(Number(r.confidence).toFixed(2)) : '')
+        + (r.errorMessage ? ' · ' + esc(r.errorMessage) : '') + '</div>';
+      const findings = r.findingsJson
+        ? '<div class="field-hint" style="white-space:pre-wrap;word-break:break-all">'
+          + esc(imPrettyJson(r.findingsJson)) + '</div>' : '';
+      const acts = '<div class="row-actions" style="margin-top:2px">'
+        + (canManage ? '<button type="button" onclick="imOpenCorrect(\'' + r.id + '\')">纠正</button>' : '')
+        + '<button type="button" onclick="imShowCorrections(\'' + r.id + '\')">纠错记录</button>'
+        + (r.status === 'SUCCESS' && canExport
+          ? '<button type="button" onclick="imExportAi(\'' + r.id + '\')">导出样本</button>' : '')
+        + '</div>';
+      return '<div style="padding:8px 0;border-bottom:1px solid var(--border)">'
+        + head + meta + findings + acts + '</div>';
+    }).join('');
+  }
+
+  window.imRunAi = async function () {
+    if (!IM.study) return;
+    if (!window.confirm('对当前影像发起 AI 推理？边车未接入时会记录为「未接入」，不会生成结论。')) return;
+    try {
+      const r = await api('/api/v1/clinic/imaging/ai/studies/' + IM.study.id + '/infer', { method: 'POST' });
+      if (r && r.status === 'SUCCESS') {
+        cOk('AI 推理完成');
+      } else {
+        cFail(new Error((r && (r.errorMessage || r.errorCode)) || 'AI 推理未完成'));
+      }
+      imLoadAi();
+    } catch (e) { cFail(e); }
+  };
+
+  window.imOpenCorrect = async function (inferenceId) {
+    try {
+      const row = (IM.aiRows || []).filter(function (r) {
+        return String(r.id) === String(inferenceId);
+      })[0];
+      const history = await api('/api/v1/clinic/imaging/ai/inferences/' + inferenceId + '/corrections');
+      const current = history && history.length
+        ? history[history.length - 1].afterJson : (row ? row.findingsJson : '');
+      const body = '<div id="imAiErr" class="login-error"></div>'
+        + '<div class="field"><label>当前结论（JSON）</label>'
+        + '<textarea id="imAiAfter" rows="10">' + esc(imPrettyJson(current)) + '</textarea></div>'
+        + '<div class="field"><label>纠正原因</label>'
+        + '<input id="imAiReason" placeholder="如：AI 误报，36 为已修复牙"></div>'
+        + '<div class="field-hint">纠正只追加留痕，不会改写 AI 原始结论；导出训练集时取最近一次纠正。</div>';
+      openModal('纠正 AI 结论', body,
+        '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
+        + '<button class="btn btn-primary" onclick="imSubmitCorrect(\'' + inferenceId + '\')">保存纠正</button>',
+        'mid');
+    } catch (e) { cFail(e); }
+  };
+
+  window.imSubmitCorrect = async function (inferenceId) {
+    const after = cval('imAiAfter');
+    if (!after) { modalError('imAiErr', '请填写纠正后的结论'); return; }
+    try { JSON.parse(after); } catch (e) { modalError('imAiErr', '结论必须是合法 JSON'); return; }
+    try {
+      await api('/api/v1/clinic/imaging/ai/inferences/' + inferenceId + '/corrections',
+        { method: 'POST', body: { afterJson: after, reason: cval('imAiReason') || null } });
+      closeModal();
+      cOk('纠正已记录');
+      imLoadAi();
+    } catch (e) { modalError('imAiErr', e.message); }
+  };
+
+  window.imShowCorrections = async function (inferenceId) {
+    try {
+      const rows = await api('/api/v1/clinic/imaging/ai/inferences/' + inferenceId + '/corrections') || [];
+      const body = rows.length ? rows.map(function (c, i) {
+        return '<div class="card-title" style="margin-top:' + (i ? '14px' : '0') + '">第 ' + (i + 1)
+          + ' 次纠正 <span class="subtitle">' + esc(c.operator || '—') + ' · ' + esc(c.createdAt || '—')
+          + '</span></div>'
+          + (c.reason ? '<div class="field-hint">原因：' + esc(c.reason) + '</div>' : '')
+          + '<div class="field-row"><div class="field"><label>纠正前</label>'
+          + '<textarea rows="6" disabled>' + esc(imPrettyJson(c.beforeJson)) + '</textarea></div>'
+          + '<div class="field"><label>纠正后</label>'
+          + '<textarea rows="6" disabled>' + esc(imPrettyJson(c.afterJson)) + '</textarea></div></div>';
+      }).join('') : '<div class="field-hint">还没有纠正记录。</div>';
+      openModal('AI 纠错记录', body,
+        '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>', 'wide');
+    } catch (e) { cFail(e); }
+  };
+
+  window.imExportAi = async function (inferenceId) {
+    const note = window.prompt('导出说明（可留空）', 'v46 训练集');
+    if (note === null) return;
+    try {
+      const rows = await api('/api/v1/clinic/imaging/ai/train-samples/export',
+        { method: 'POST', body: { inferenceIds: [inferenceId], note: note || null } });
+      cOk('已导出 ' + ((rows && rows.length) || 0) + ' 条训练样本快照');
+    } catch (e) { cFail(e); }
+  };
+
+  window.openImagingAiModels = async function () {
+    try {
+      const st = await api('/api/v1/clinic/imaging/ai/status');
+      const models = await api('/api/v1/clinic/imaging/ai/models') || [];
+      const rows = models.map(function (m) {
+        return '<tr><td><b>' + esc(m.modelCode) + '</b></td>'
+          + '<td>' + esc(m.modelName || '—') + '</td>'
+          + '<td>' + esc(m.version || '—') + '</td>'
+          + '<td>' + esc(imTypeLabel(m.modality)) + '</td>'
+          + '<td>' + esc(m.endpointPath || '/v1/infer') + '</td>'
+          + '<td>' + (m.status === 1
+            ? '<span class="tag tag-green">启用</span>' : '<span class="tag tag-gray">停用</span>') + '</td>'
+          + '<td><div class="row-actions">' + (m.status === 1
+            ? '<button class="danger" onclick="imDisableModel(\'' + m.id + '\')">停用</button>' : '')
+          + '</div></td></tr>';
+      }).join('');
+      const modOptions = IM_AI_MODALITIES.map(function (k) {
+        return '<option value="' + k + '"' + (k === 'PANORAMIC' ? ' selected' : '') + '>'
+          + IM_TYPES[k] + '</option>';
+      }).join('');
+      const body = '<div class="field-hint">边车状态：'
+        + (st && st.sidecarConfigured ? '已接入' : '未接入（推理记为「未接入」，人工阅片不受影响）') + '</div>'
+        + '<div class="tbl-wrap"><table class="compact"><thead><tr><th>编码</th><th>名称</th><th>版本</th>'
+        + '<th>模态</th><th>边车路径</th><th>状态</th><th>操作</th></tr></thead><tbody>'
+        + (rows || '<tr><td colspan="7" class="empty">还没有登记模型</td></tr>')
+        + '</tbody></table></div>'
+        + '<div class="card-title" style="margin-top:14px">登记新模型</div>'
+        + '<div id="imMErr" class="login-error"></div>'
+        + '<div class="field-row"><div class="field"><label>模型编码 *</label>'
+        + '<input id="imMCode" placeholder="PANO_CARIES"></div>'
+        + '<div class="field"><label>版本 *</label><input id="imMVer" placeholder="1.0.0"></div></div>'
+        + '<div class="field-row"><div class="field"><label>模型名称 *</label>'
+        + '<input id="imMName" placeholder="全景片龋齿检测"></div>'
+        + '<div class="field"><label>模态 *</label><select id="imMModality">' + modOptions + '</select></div></div>'
+        + '<div class="field"><label>边车路径</label>'
+        + '<input id="imMPath" placeholder="/v1/pano/caries（留空用 /v1/infer）"></div>'
+        + '<div class="field"><label>阈值配置（JSON）</label>'
+        + '<textarea id="imMConfig" rows="2" placeholder=\'{"threshold":0.3}\'></textarea></div>'
+        + '<div class="field"><label>备注</label><input id="imMRemark"></div>'
+        + '<div class="field-hint">模型文件与密钥在边车侧配置，业务库只存编码、版本与阈值。</div>';
+      openModal('影像 AI 模型', body,
+        '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>'
+        + '<button class="btn btn-primary" onclick="imCreateModel()">登记模型</button>', 'wide');
+    } catch (e) { cFail(e); }
+  };
+
+  window.imCreateModel = async function () {
+    const code = cval('imMCode');
+    const name = cval('imMName');
+    const version = cval('imMVer');
+    if (!code || !name || !version) { modalError('imMErr', '模型编码、名称与版本都不能为空'); return; }
+    const config = cval('imMConfig');
+    if (config) {
+      try { JSON.parse(config); } catch (e) { modalError('imMErr', '阈值配置必须是合法 JSON'); return; }
+    }
+    try {
+      await api('/api/v1/clinic/imaging/ai/models', {
+        method: 'POST',
+        body: {
+          modelCode: code, modelName: name, version: version,
+          modality: cval('imMModality') || 'PANORAMIC',
+          endpointPath: cval('imMPath') || null,
+          configJson: config || null,
+          remark: cval('imMRemark') || null
+        }
+      });
+      cOk('模型已登记');
+      openImagingAiModels();
+    } catch (e) { modalError('imMErr', e.message); }
+  };
+
+  window.imDisableModel = async function (id) {
+    if (!window.confirm('停用后该模型不再参与推理，历史记录不受影响，确认停用？')) return;
+    try {
+      await api('/api/v1/clinic/imaging/ai/models/' + id + '/disable', { method: 'POST' });
+      cOk('模型已停用');
+      openImagingAiModels();
+    } catch (e) { cFail(e); }
+  };
+
   // ==================== v31 技工加工 / 义齿追踪（迁移自智齿云技加工模块） ====================
   const DT_STATUS = {
     ORDERED: '已下单', PROCESSING: '制作中', QC: '质检中', SHIPPING: '物流中',
@@ -8921,7 +10768,9 @@
         + '<div class="field"><label>材料 / 品牌</label><input id="dtFormMaterial" placeholder="二氧化锆 / 威兰德"></div>'
         + '</div>'
         + '<div class="field"><label>加工厂 *</label><select id="dtFormVendor" onchange="dtVendorChanged()">'
-        + '<option value="">请选择加工厂</option>' + vendorOptions + '</select></div>'
+        + '<option value="">请选择加工厂</option>' + vendorOptions + '</select>'
+        + '<div style="display:flex;gap:6px;margin-top:6px"><input id="dtFormVendorNew" placeholder="没有可选的加工厂？在这里输入名称"'
+        + ' style="flex:1"><button type="button" class="btn btn-ghost btn-sm" onclick="dtQuickAddVendor()">新增并选中</button></div></div>'
         + '<div class="field-row">'
         + '<div class="field"><label>下单日期</label><input id="dtFormOrderDate" type="date" value="' + today
         + '" onchange="dtVendorChanged()"></div>'
@@ -9030,6 +10879,26 @@
     }).join('') : '<div class="field-hint">还没有加工厂，先在上方新增一个。</div>';
   }
 
+  /** R8-E18：不必离开新建加工单弹窗就能新增加工厂 */
+  window.dtQuickAddVendor = async function () {
+    var name = (cval('dtFormVendorNew') || '').trim();
+    var err = document.getElementById('dtErr');
+    if (!name) { if (err) modalError('dtErr', '请先填写加工厂名称'); return; }
+    try {
+      await api('/api/v1/clinic/denture/vendors', { method: 'POST', body: { name: name, cycleDays: 7 } });
+      DT.vendors = await api('/api/v1/clinic/denture/vendors') || [];
+      var sel = document.getElementById('dtFormVendor');
+      sel.innerHTML = '<option value="">请选择加工厂</option>' + DT.vendors.filter(function (v) { return v.status !== 0; }).map(function (v) {
+        return '<option value="' + v.id + '">' + esc(v.name) + '</option>';
+      }).join('');
+      var added = DT.vendors.find(function (v) { return v.name === name; });
+      if (added) sel.value = String(added.id);
+      document.getElementById('dtFormVendorNew').value = '';
+      if (err) modalError('dtErr', '');
+      if (window.dtVendorChanged) dtVendorChanged();
+    } catch (e) { if (err) modalError('dtErr', e.message); else cFail(e); }
+  };
+
   window.saveVendorForm = async function () {
     try {
       if (!cval('dtvName')) { modalError('dtvErr', '请填写加工厂名称'); return; }
@@ -9116,7 +10985,7 @@
   };
 
   // ==================== v32 感控与设备（迁移自智齿云消毒/医废/设备模块） ====================
-  const INF_METHOD = { STEAM: '高压蒸汽', PLASMA: '低温等离子', CHEMICAL: '化学浸泡', UV: '紫外线' };
+  const INF_METHOD = { STEAM: '高压蒸汽灭菌', PLASMA: '低温等离子灭菌', CHEMICAL: '化学浸泡（属消毒）', UV: '紫外线（属消毒）' };
   const INF_MONITOR = { PENDING: '待判读', PASS: '合格', FAIL: '不合格' };
   const INF_MONITOR_TAG = { PENDING: 'tag-amber', PASS: 'tag-green', FAIL: 'tag-red' };
   const INF_WASTE = {
@@ -9346,8 +11215,8 @@
       + '<div class="field-row">'
       + '<div class="field"><label>批次号</label><input id="dsBatch" placeholder="留空自动生成"></div>'
       + '<div class="field"><label>灭菌方式 *</label><select id="dsMethod">'
-      + '<option value="STEAM">高压蒸汽</option><option value="PLASMA">低温等离子</option>'
-      + '<option value="CHEMICAL">化学浸泡</option><option value="UV">紫外线</option></select></div>'
+      + '<option value="STEAM">高压蒸汽灭菌</option><option value="PLASMA">低温等离子灭菌</option>'
+      + '<option value="CHEMICAL">化学浸泡（消毒，非灭菌）</option><option value="UV">紫外线（消毒，非灭菌）</option></select></div>'
       + '</div>'
       + '<div class="field"><label>灭菌设备</label><input id="dsEquip" placeholder="如：脉动真空灭菌器 1 号"></div>'
       + '<div class="field-row">'
@@ -9701,7 +11570,9 @@
   const BACKUP_MODE = { MANUAL: '手动', AUTO: '自动', PRE_RESTORE: '还原前自动' };
   const BK = { cfg: null };
 
-  function fmtSize(bytes) {
+  // P2-5：原与影像附件的 fmtSize 重名，提升后覆盖前者，导致附件大小显示成备份中心的
+  // "703.0 KB" 格式而非预期的 "720KB"。重命名为备份中心专用，互不覆盖。
+  function backupFmtSize(bytes) {
     const n = Number(bytes || 0);
     if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
     if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
@@ -9714,7 +11585,7 @@
       document.getElementById('backupStats').innerHTML = [
         ['最近备份', stats.lastBackupAt ? stats.lastBackupAt.replace('T', ' ').slice(0, 16) : '从未备份'],
         ['成功 / 失败', stats.successCount + ' / ' + stats.failedCount],
-        ['占用空间', fmtSize(stats.totalSizeBytes)],
+        ['占用空间', backupFmtSize(stats.totalSizeBytes)],
         ['保留天数', stats.keepDays === 0 ? '永久' : stats.keepDays + ' 天'],
         ['自动备份', stats.autoBeforeRestore ? '还原前开启' : '已关闭']
       ].map(function (c) {
@@ -9754,7 +11625,7 @@
           + '<td>' + esc(r.backupNo) + '</td>'
           + '<td>' + esc(BACKUP_MODE[r.mode] || r.mode) + '</td>'
           + '<td style="max-width:220px;word-break:break-all">' + esc(r.fileName || '—') + '</td>'
-          + '<td>' + esc(fmtSize(r.sizeBytes)) + '</td>'
+          + '<td>' + esc(backupFmtSize(r.sizeBytes)) + '</td>'
           + '<td>' + esc(r.tableCount) + '</td>'
           + '<td>' + esc(r.rowCount) + '</td>'
           + '<td><span class="tag ' + (ok ? 'tag-green' : 'tag-red') + '">'
@@ -9770,7 +11641,7 @@
     try {
       banner('info', '正在生成备份…');
       const r = await api('/api/v1/clinic/backup/records', { method: 'POST' });
-      banner('info', '备份完成：' + r.tableCount + ' 张表 ' + r.rowCount + ' 行，' + fmtSize(r.sizeBytes));
+      banner('info', '备份完成：' + r.tableCount + ' 张表 ' + r.rowCount + ' 行，' + backupFmtSize(r.sizeBytes));
       loadBackup();
     } catch (e) { cFail(e); }
   };
@@ -10524,7 +12395,8 @@
     loadTemplate();
   };
 
-  function money(v) { return Number(v || 0).toFixed(2); }
+  // P0-3/P2-3：删除此处的重复 money 定义（原为 toFixed(2)，函数提升后覆盖了文件开头
+  // 带 ¥ 与千分位的统一版本，导致全站金额显示丢符号）。金额格式化统一走文件顶部 money()。
 
   function renderChargeItems(list) {
     const body = document.getElementById('chargeBody');
@@ -10634,14 +12506,17 @@
       '<button class="btn btn-ghost" onclick="closeModal()">关闭</button>', 'mid');
   };
 
-  async function ensureChargeItems() {
+  // P0-3：原函数名与开单链路的 ensureChargeItems 重复，函数提升后覆盖后者，
+  // 导致开单/病历/处置单填了 TPL.charges 而 chargeDatalistHtml 读 state.chargeItems 恒空。
+  // 模板管理链路独立改名，两套缓存互不覆盖。
+  async function ensureTplChargeItems() {
     if (!TPL.charges.length) {
       TPL.charges = await api('/api/v1/clinic/template/charges?enabled=true') || [];
     }
   }
 
   window.openComboModal = async function (id) {
-    await ensureChargeItems();
+    await ensureTplChargeItems();
     const c = id ? TPL.combos.filter(function (x) { return x.id === id; })[0] || {} : {};
     let lines = [];
     if (c.itemsJson) {
@@ -11091,10 +12966,16 @@
         : '<span class="subtitle">' + esc(d.voidReason || '') + '</span>';
       return '<tr><td>' + esc(cdate(d.signedAt)) + '</td>'
         + '<td>' + esc(d.templateName) + '</td><td>' + esc(d.signer) + '</td>'
-        + '<td>' + (d.signMethod === 'ELECTRONIC' ? '电子签' : '纸质签') + '</td>'
+        + '<td>' + (d.signMethod === 'ELECTRONIC' ? '电子签' : '纸质签')
+        + (d.signatureUrl && /attachments\/(\d+)/.test(String(d.signatureUrl))
+          ? ' · <a href="javascript:void(0)" onclick="viewAttachment(\'' + String(d.signatureUrl).match(/attachments\/(\d+)/)[1] + '\')">查看签名</a>' : '')
+        + '</td>'
         + '<td>' + clinicStatusTag(d.status) + '</td><td>' + acts + '</td></tr>';
     }).join('') : '<tr><td colspan="6" class="empty">还没有签署记录</td></tr>';
   }
+  // P2-2：inline onchange="loadConsentDocs(true)" 调用名与真实函数 loadConsentDocuments 不一致。
+  window.loadConsentDocs = loadConsentDocuments;
+  window.loadConsentDocuments = loadConsentDocuments;
 
   window.openConsentTemplateModal = function () {
     const body = '<div id="csErr" class="login-error"></div>'
@@ -11131,48 +13012,153 @@
     } catch (e) { cFail(e); }
   };
 
+  // ---------- R8-E10：知情同意书真实签署 ----------
+  // 签名板：鼠标 / 触摸手写，导出 PNG 后作为患者的签署凭证上传，文书里只保存引用地址
+  var uxSigPad = null;
+  function uxInitSignaturePad() {
+    var canvas = document.getElementById('csSigPad');
+    if (!canvas) return;
+    var ctx = canvas.getContext('2d');
+    var ratio = Math.max(1, window.devicePixelRatio || 1);
+    var w = canvas.clientWidth || 520;
+    canvas.width = w * ratio;
+    canvas.height = 140 * ratio;
+    ctx.scale(ratio, ratio);
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#111';
+    var drawing = false;
+    var pos = function (e) {
+      var r = canvas.getBoundingClientRect();
+      var t = e.touches ? e.touches[0] : e;
+      return { x: t.clientX - r.left, y: t.clientY - r.top };
+    };
+    var start = function (e) { drawing = true; var p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); if (e.cancelable) e.preventDefault(); };
+    var move = function (e) { if (!drawing) return; var p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); if (e.cancelable) e.preventDefault(); };
+    var end = function () { drawing = false; };
+    canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', end);
+    canvas.addEventListener('touchstart', start, { passive: false });
+    canvas.addEventListener('touchmove', move, { passive: false });
+    canvas.addEventListener('touchend', end);
+    uxSigPad = { canvas: canvas, ctx: ctx, dirty: false };
+    canvas.addEventListener('mousemove', function () { if (uxSigPad) uxSigPad.dirty = true; });
+    canvas.addEventListener('touchmove', function () { if (uxSigPad) uxSigPad.dirty = true; });
+  }
+
+  window.uxSignatureClear = function () {
+    if (uxSigPad) {
+      uxSigPad.ctx.clearRect(0, 0, uxSigPad.canvas.width, uxSigPad.canvas.height);
+      uxSigPad.dirty = false;
+    }
+    var done = document.getElementById('csSigDone');
+    if (done) done.textContent = '';
+  };
+
+  function uxSignatureBlob() {
+    if (!uxSigPad || !uxSigPad.dirty) return null;
+    return new Promise(function (resolve) { uxSigPad.canvas.toBlob(resolve, 'image/png'); });
+  }
+
+  /** 把签名图 / 纸质签署照片存为患者的签署凭证，返回可长期访问的站内路径 */
+  async function uxUploadConsentFile(blob, patientId, fileName) {
+    var fd = new FormData();
+    fd.append('file', blob, fileName);
+    fd.append('patientId', patientId);
+    fd.append('category', 'PHOTO');
+    var r = await uploadApi('/api/v1/clinic/attachments', fd);
+    var id = r && (r.id || (r.data && r.data.id));
+    if (!id) throw new Error('签名上传失败，请重试');
+    return '/api/v1/clinic/attachments/' + id + '/file';
+  }
+
+  window.uxSubmitConsentSign = async function () {
+    var err = function (m) { modalError('csSignErr', m); };
+    try {
+      var patientId = cval('csSignPatient');
+      if (!patientId) { err('请选择患者'); return; }
+      var method = cval('csMethod');
+      var paper = document.getElementById('csPaperFile');
+      var file = paper && paper.files && paper.files[0];
+      var signatureUrl = null;
+      if (method === 'ELECTRONIC') {
+        var blob = await uxSignatureBlob();
+        if (!blob) { err('请让患者在签名板上手写签名'); return; }
+        signatureUrl = await uxUploadConsentFile(blob, patientId, 'consent-signature.png');
+      } else if (file) {
+        signatureUrl = await uxUploadConsentFile(file, patientId, file.name || 'consent-paper.jpg');
+      }
+      await api('/api/v1/clinic/consents/documents/sign', {
+        method: 'POST',
+        body: {
+          clinicPatientId: patientId,
+          visitId: cval('csSignVisit') || null,
+          templateId: cval('csSignTemplate'),
+          signer: cval('csSigner') || null,
+          signMethod: method,
+          signatureUrl: signatureUrl,
+          remark: cval('csRemark') || null,
+          diagnosis: cval('csDiagnosis') || null,
+          teeth: cval('csTeeth') || null,
+          doctorName: cval('csDoctor') || null
+        }
+      });
+      closeModal(); cOk('同意书已签署并留痕（患者信息与签署信息已写入文书）');
+      var sel = document.getElementById('consentPatient');
+      if (sel) sel.value = patientId;
+      loadConsents();
+    } catch (e) { modalError('csSignErr', e.message); }
+  };
+
   window.openConsentSignModal = async function () {
     try {
       const options = CLINIC_V22.templates.map(function (t) {
         return '<option value="' + t.id + '">' + esc(t.name) + '</option>';
       }).join('');
       const body = '<div id="csSignErr" class="login-error"></div>'
-        + '<div class="field"><label>患者 *</label><select id="csSignPatient"></select></div>'
-        + '<div class="field"><label>模板 *</label><select id="csSignTemplate">' + options + '</select></div>'
+        + '<div class="field"><label>患者 *</label><select id="csSignPatient"></select><div id="csAllergy"></div></div>'
         + '<div class="field-row">'
+        + '<div class="field"><label>模板 *</label><select id="csSignTemplate">' + options + '</select></div>'
+        + '<div class="field"><label>关联就诊（可选）</label><select id="csSignVisit"><option value="">不关联就诊</option></select></div>'
+        + '</div>'
+        + '<div class="field-row">'
+        + '<div class="field"><label>诊断（写入文书）</label><input id="csDiagnosis" placeholder="如：36 慢性根尖周炎"></div>'
+        + '<div class="field"><label>牙位（写入文书）</label><input id="csTeeth" placeholder="如：36、46"></div>'
+        + '</div>'
+        + '<div class="field-row">'
+        + '<div class="field"><label>签署医师（写入文书）</label>' + doctorSelectHtml('csDoctor') + '</div>'
         + '<div class="field"><label>签署人</label><input id="csSigner" placeholder="默认患者本人"></div>'
-        + '<div class="field"><label>签署方式 *</label><select id="csMethod">'
-        + '<option value="ELECTRONIC">电子签</option><option value="PAPER">纸质签</option>'
-        + '</select></div></div>'
-        + '<div class="field"><label>备注</label><input id="csRemark" placeholder="选填"></div>';
+        + '</div>'
+        + '<div class="field"><label>签署方式 *</label><select id="csMethod" onchange="uxConsentMethodChanged()">'
+        + '<option value="ELECTRONIC">电子签（患者在本机签名板手写）</option>'
+        + '<option value="PAPER">纸质签（签署后拍照上传）</option></select></div>'
+        + '<div id="csSigBlock">'
+        + '<div class="field"><label>患者手写签名 *（请患者本人书写）</label>'
+        + '<canvas id="csSigPad" style="width:100%;height:140px;border:1px dashed #94a3b8;border-radius:8px;background:#fff;touch-action:none;cursor:crosshair"></canvas>'
+        + '<div style="margin-top:6px"><button type="button" class="btn btn-ghost btn-sm" onclick="uxSignatureClear()">清空重签</button>'
+        + '<span id="csSigDone" class="field-hint" style="margin-left:8px"></span></div></div></div>'
+        + '<div id="csPaperBlock" style="display:none">'
+        + '<div class="field"><label>纸质签署照片（可选，上传后随文书留存）</label><input id="csPaperFile" type="file" accept="image/*" class="form-input"></div></div>'
+        + '<div class="field"><label>备注</label><input id="csRemark" placeholder="选填"></div>'
+        + '<div class="field-hint">签署后，患者姓名、诊断、牙位、签署医师与时间会自动写入文书；电子签必须带有患者手写签名，不能只选「电子签」。</div>';
       openModal('签署知情同意书', body,
         '<button class="btn btn-ghost" onclick="closeModal()">取消</button>'
-        + '<button class="btn btn-primary" onclick="submitConsentSign()">确认签署</button>');
-      // 同 openOralExamModal：等弹窗渲染完再填充患者下拉
+        + '<button class="btn btn-primary" onclick="uxSubmitConsentSign()">确认签署</button>', 'wide');
       await fillPatientSelect('csSignPatient');
+      fillDoctorSelect('csDoctor', '');
+      fillVisitSelect('csSignVisit', '', 'csDoctor');
+      uxBindAllergyBanner('csSignPatient', 'csAllergy');
+      uxInitSignaturePad();
     } catch (e) { cFail(e); }
   };
 
-  window.submitConsentSign = async function () {
-    try {
-      const patientId = cval('csSignPatient');
-      if (!patientId) { modalError('csSignErr', '请选择患者'); return; }
-      await api('/api/v1/clinic/consents/documents/sign', {
-        method: 'POST',
-        body: {
-          clinicPatientId: patientId,
-          templateId: cval('csSignTemplate'),
-          signer: cval('csSigner') || null,
-          signMethod: cval('csMethod'),
-          remark: cval('csRemark') || null
-        }
-      });
-      closeModal(); cOk('同意书已签署并留痕');
-      const sel = document.getElementById('consentPatient');
-      if (sel) sel.value = patientId;
-      loadConsents();
-    } catch (e) { modalError('csSignErr', e.message); }
+  window.uxConsentMethodChanged = function () {
+    var electronic = cval('csMethod') !== 'PAPER';
+    document.getElementById('csSigBlock').style.display = electronic ? '' : 'none';
+    document.getElementById('csPaperBlock').style.display = electronic ? 'none' : '';
   };
+
 
   window.voidConsent = function (id) {
     openModal('作废知情同意书',
@@ -11203,7 +13189,9 @@
     if (!AI.hintsLoaded) { AI.hintsLoaded = true; loadAssistantHints(); loadLlmStatus(); }
     var scope = aiEl('aiScopeHint');
     if (scope) {
-      scope.textContent = '数据范围由当前账号权限决定，无法手动指定门店或医生';
+      // R7-P2-9：AI 只查当前门店，范围文案不能再写「全部门店」
+      scope.textContent = '当前门店：' + currentTenantName()
+        + '；门店由右上角切换，AI 不接收跨门店取数，问句提到其它门店会直接拒绝';
     }
     voiceInit();
     setTimeout(function () { var q = aiEl('aiQuestion'); if (q) q.focus(); }, 50);
@@ -11404,10 +13392,10 @@
       var s = await api('/api/v1/assistant/usage?scene=' + encodeURIComponent(scene || 'ALL'));
       if (!document.getElementById('modalMask').classList.contains('show')) return;
       var cards = '<div class="llm-usage-grid">'
-        + usageCard('调用次数', s.totalCalls || 0)
-        + usageCard('成功 / 失败', (s.successCalls || 0) + ' / ' + (s.failCalls || 0))
-        + usageCard('Token（入 / 出）', (s.promptTokens || 0) + ' / ' + (s.completionTokens || 0))
-        + usageCard('平均耗时', (s.avgLatencyMs || 0) + ' ms')
+        + llmUsageCard('调用次数', s.totalCalls || 0)
+        + llmUsageCard('成功 / 失败', (s.successCalls || 0) + ' / ' + (s.failCalls || 0))
+        + llmUsageCard('Token（入 / 出）', (s.promptTokens || 0) + ' / ' + (s.completionTokens || 0))
+        + llmUsageCard('平均耗时', (s.avgLatencyMs || 0) + ' ms')
         + '</div>';
       var rows = (s.daily || []).map(function (d) {
         return '<tr><td>' + esc(d.date) + '</td><td>' + d.calls + '</td><td>' + d.success
@@ -11427,7 +13415,9 @@
     }
   }
 
-  function usageCard(label, value) {
+  // P2-4：原与文件前部的 usageCard 重名，提升后覆盖通用版，导致知识库统计卡片样式错乱。
+  // 重命名为 llmUsageCard，供 LLM 用量弹窗专用；知识库 stats 仍用通用 usageCard。
+  function llmUsageCard(label, value) {
     return '<div class="llm-usage-card"><div class="llm-usage-label">' + esc(label)
       + '</div><div class="llm-usage-value">' + esc(String(value)) + '</div></div>';
   }
@@ -11545,6 +13535,40 @@
     }
   };
 
+  window.uxAiRetry = function (question) {
+    var chat = aiEl('aiChat');
+    if (chat) { chat.innerHTML = ''; }
+    var input = aiEl('aiQuestion');
+    if (input) { input.value = question || ''; }
+    window.submitAssistant();
+  };
+
+  window.uxAiRewrite = function () {
+    var input = aiEl('aiQuestion');
+    if (input) {
+      input.value = '';
+      input.focus();
+      input.placeholder = '换一种问法，例如：今年每月实收趋势 / 这个月生意怎么样';
+    }
+  };
+
+  async function askAssistantWithRetry(question) {
+    let lastErr;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await api('/api/v1/assistant/ask', { method: 'POST', body: { question: question } });
+      } catch (e) {
+        lastErr = e;
+        // 只对网络抖动 / 5xx 自动重试一次；400/401/403/409 是确定性错误，重试无意义
+        const status = e && (e.status || 0);
+        const transient = !status || status >= 500 || status === 502 || status === 503 || status === 504;
+        if (!transient || attempt === 1) throw e;
+        await new Promise(function (resolve) { setTimeout(resolve, 260); });
+      }
+    }
+    throw lastErr;
+  }
+
   window.submitAssistant = async function () {
     if (AI.loading) return;
     var input = aiEl('aiQuestion');
@@ -11560,13 +13584,10 @@
     chat.appendChild(wait);
     chat.scrollTop = chat.scrollHeight;
     try {
-      var result = await api('/api/v1/assistant/ask', {
-        method: 'POST', body: { question: question }
-      });
+      var result = await askAssistantWithRetry(question);
       wait.remove();
       AI.last = result;
       if (result && result.searchType) {
-        // v24 检索结果：患者/病历列表
         appendAiSearchAnswer(result);
       } else {
         AI.view = result.chart === 'table' ? 'table' : 'chart';
@@ -11576,7 +13597,14 @@
       wait.remove();
       var err = document.createElement('div');
       err.className = 'ai-msg a';
-      err.innerHTML = '<div class="ai-empty">' + esc(e.message || '查询失败') + '</div>';
+      var msg = (e && e.message) || '查询失败';
+      window.__uxAiRetryQ = question;
+      var actions = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
+        + '<button class="btn btn-ghost btn-sm" onclick="uxAiRetry(window.__uxAiRetryQ)">重试</button>'
+        + '<button class="btn btn-ghost btn-sm" onclick="uxAiRewrite()">换个问法</button>'
+        + (/切换门店/.test(msg) ? '<button class="btn btn-primary btn-sm" onclick="closeAssistant();document.getElementById(\'storeSelect\').focus()">去切换门店</button>' : '')
+        + '</div>';
+      err.innerHTML = '<div class="ai-empty" role="alert"><div>' + esc(msg) + '</div>' + actions + '</div>';
       chat.appendChild(err);
       chat.scrollTop = chat.scrollHeight;
     } finally {
@@ -11600,7 +13628,7 @@
     el.className = 'ai-msg a';
     var isRecord = r.searchType === 'RECORD';
     var title = (isRecord ? '病历检索' : '患者检索') + '：“' + (r.keyword || '') + '”';
-    var scopeText = r.scope === 'OWN' ? '仅本人' : '全店';
+    var scopeText = aiScopeText(r.scope);
     var hits = r.hits || [];
     var body;
     if (!hits.length) {
@@ -11630,62 +13658,88 @@
     chat.scrollTop = chat.scrollHeight;
   }
 
+  // P1-13/P1-14：范围文案统一为「全部门店」，与 caliber / 面板标题一致；v50 带上当前门店名。
+  function aiScopeText(scope) {
+    return scope === 'OWN' ? '仅本人接诊范围' : '当前门店：' + currentTenantName();
+  }
+
+  function aiTabsHtml(view) {
+    return '<div class="ai-tabs">'
+      + '<button class="ai-tab ' + (view === 'chart' ? 'on' : '') + '" data-ai-view="chart">图形</button>'
+      + '<button class="ai-tab ' + (view === 'table' ? 'on' : '') + '" data-ai-view="table">切表看数</button>'
+      + '</div>';
+  }
+
   function appendAiAnswer(r) {
     var chat = aiEl('aiChat');
     var el = document.createElement('div');
     el.className = 'ai-msg a';
-    var scopeText = r.scope === 'OWN' ? '仅本人' : '全店';
-    var tabs = '';
-    if (r.chart !== 'table') {
-      tabs = '<div class="ai-tabs">'
-        + '<button class="ai-tab ' + (AI.view === 'chart' ? 'on' : '') + '" onclick="aiSwitchView(\'chart\')">图形</button>'
-        + '<button class="ai-tab ' + (AI.view === 'table' ? 'on' : '') + '" onclick="aiSwitchView(\'table\')">切表看数</button>'
-        + '</div>';
-    }
+    var view = r.chart === 'table' ? 'table' : 'chart';
+    var tabs = r.chart !== 'table' ? aiTabsHtml(view) : '';
+    // P1-14：每张卡片自己持有结果与视图，不再依赖全局 AI.last 与重复 id。
+    el._aiResult = r;
+    el._aiView = view;
     el.innerHTML = '<div class="ai-card-head"><span class="ai-card-title">' + esc(r.title) + '</span>'
-      + '<span><span class="ai-scope-tag">' + esc(scopeText) + '</span> '
+      + '<span><span class="ai-scope-tag">' + esc(aiScopeText(r.scope)) + '</span> '
       + '<span class="ai-card-meta">' + esc(cdate(r.generatedAt)) + '</span></span></div>'
-      + '<div id="aiResultBody">' + tabs + renderAiBody(r) + '</div>'
+      + '<div class="ai-result-body">' + tabs + renderAiBody(r, view) + '</div>'
       + ((r.warnings || []).length
           ? '<div class="ai-warning">' + (r.warnings || []).map(function (w) {
               return '<div>' + esc(w) + '</div>';
             }).join('') + '</div>'
           : '')
       + '<div class="ai-caliber">口径：' + esc(r.caliber || '') + '</div>';
+    // P1-14：事件委托，点哪张卡的 tab 只切哪张卡。
+    var bodyEl = el.querySelector('.ai-result-body');
+    if (bodyEl) {
+      bodyEl.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-ai-view]');
+        if (!btn) return;
+        el._aiView = btn.getAttribute('data-ai-view');
+        bodyEl.innerHTML = aiTabsHtml(el._aiView) + renderAiBody(el._aiResult, el._aiView);
+      });
+    }
     chat.appendChild(el);
     chat.scrollTop = chat.scrollHeight;
   }
 
+  // P1-14：兼容旧调用；新逻辑走卡片内事件委托，这里只切最后一张卡作为兜底。
   window.aiSwitchView = function (view) {
     AI.view = view;
-    if (!AI.last) return;
-    var body = aiEl('aiResultBody');
+    var chat = aiEl('aiChat');
+    if (!chat) return;
+    var cards = chat.querySelectorAll('.ai-msg.a .ai-result-body');
+    var body = cards.length ? cards[cards.length - 1] : null;
     if (!body) return;
-    var tabs = '<div class="ai-tabs">'
-      + '<button class="ai-tab ' + (view === 'chart' ? 'on' : '') + '" onclick="aiSwitchView(\'chart\')">图形</button>'
-      + '<button class="ai-tab ' + (view === 'table' ? 'on' : '') + '" onclick="aiSwitchView(\'table\')">切表看数</button>'
-      + '</div>';
-    body.innerHTML = tabs + renderAiBody(AI.last);
+    var host = body.parentNode;
+    var r = host._aiResult;
+    if (!r) return;
+    host._aiView = view;
+    body.innerHTML = aiTabsHtml(view) + renderAiBody(r, view);
   };
 
-  function renderAiBody(r) {
+  function renderAiBody(r, view) {
     if (!r || !r.rows || !r.rows.length) {
       return '<div class="ai-empty">该范围内没有数据</div>';
     }
-    if (AI.view === 'table' || r.chart === 'table') {
+    if (view === 'table' || r.chart === 'table') {
       return renderAiTable(r);
     }
     if (r.chart === 'pie') {
       return renderAiPie(r);
     }
+    if (r.chart === 'bar') {
+      return renderAiBar(r);
+    }
     return renderAiLine(r);
   }
 
   function renderAiTable(r) {
+    // P1-13：表格列改为「除内部字段外全部展示」，不再用白名单——
+    // 白名单漏掉了 value2（就诊人数）、unitCost、itemId 等，切表后数据凭空消失。
     var cols = Object.keys(r.rows[0]).filter(function (k) {
-      return ['label', 'value', 'amount', 'patients', 'income', 'refund', 'billCount',
-        'batchNo', 'quantity', 'expiryDate', 'daysLeft', 'level', 'visits',
-        'avgPerVisit', 'revisits', 'billNo', 'outstanding'].indexOf(k) >= 0;
+      // 内部渲染字段（下划线开头）不展示；其余数据列一律保留。
+      return k.indexOf('_') !== 0;
     });
     var head = cols.map(function (k) {
       return '<th>' + esc(aiColLabel(k)) + '</th>';
@@ -11703,11 +13757,12 @@
   }
 
   function aiColLabel(k) {
-    return ({ label: r_label(), value: '数值', amount: '金额', patients: '人数',
+    return ({ label: r_label(), value: '数值', value2: '数值2', amount: '金额', patients: '人数',
       income: '收款', refund: '退款', billCount: '账单数', batchNo: '批号',
       quantity: '结存', expiryDate: '有效期至', daysLeft: '剩余天数',
       level: '状态', visits: '接诊人次', avgPerVisit: '人均', revisits: '复诊人数',
-      billNo: '账单号', outstanding: '欠费' })[k] || k;
+      billNo: '账单号', outstanding: '欠费', unitCost: '单价', itemId: '项目ID',
+      itemName: '项目', doctorName: '医生', name: '名称', category: '分类' })[k] || k;
   }
   function r_label() { return '项目'; }
 
@@ -11719,18 +13774,27 @@
     return String(v);
   }
 
-  /** 手写 SVG 折线图：零依赖，符合项目零构建风格 */
+  /** AI 图表配色：多序列按序取色。CSS 变量优先，便于深浅主题统一（P2-8）。 */
+  var AI_COLORS = ['#0d9488', '#2563eb', '#d97706', '#7c3aed', '#db2777', '#059669'];
+
+  /**
+   * 手写 SVG 折线图：零依赖，符合项目零构建风格。
+   * P1-13：支持多序列——原来只画 series[0]，到店趋势的第二条「就诊人数」被丢弃。
+   */
   function renderAiLine(r) {
-    var vals = (r.series && r.series[0] && r.series[0].values) || [];
+    var series = (r.series || []).filter(function (s) { return s && s.values && s.values.length; });
     var labels = r.labels || [];
-    if (!vals.length) { return '<div class="ai-empty">没有可绘制的数据</div>'; }
+    if (!series.length) { return '<div class="ai-empty">没有可绘制的数据</div>'; }
+    var n = series[0].values.length;
     var W = 640, H = 240, padL = 52, padR = 14, padT = 14, padB = 34;
-    var max = Math.max.apply(null, vals.map(function (v) { return Number(v) || 0; }));
+    var max = 0;
+    series.forEach(function (s) {
+      s.values.forEach(function (v) { max = Math.max(max, Number(v) || 0); });
+    });
     if (max <= 0) { max = 1; }
     var innerW = W - padL - padR, innerH = H - padT - padB;
-    var x = function (i) { return padL + (vals.length === 1 ? innerW / 2 : innerW * i / (vals.length - 1)); };
+    var x = function (i) { return padL + (n === 1 ? innerW / 2 : innerW * i / (n - 1)); };
     var y = function (v) { return padT + innerH - (Number(v) || 0) / max * innerH; };
-    var pts = vals.map(function (v, i) { return x(i).toFixed(1) + ',' + y(v).toFixed(1); }).join(' ');
     var grid = '';
     for (var g = 0; g <= 3; g++) {
       var gy = padT + innerH * g / 3;
@@ -11740,19 +13804,67 @@
         + '<text x="' + (padL - 6) + '" y="' + (gy + 4) + '" text-anchor="end" font-size="10" fill="#64748b">'
         + shortNum(gv) + '</text>';
     }
-    var dots = vals.map(function (v, i) {
-      return '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1)
-        + '" r="3" fill="#0d9488"><title>' + esc(labels[i] || '') + '：' + aiCell(v) + '</title></circle>';
+    var lines = series.map(function (s, si) {
+      var color = AI_COLORS[si % AI_COLORS.length];
+      var pts = s.values.map(function (v, i) { return x(i).toFixed(1) + ',' + y(v).toFixed(1); }).join(' ');
+      var dots = s.values.map(function (v, i) {
+        return '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1)
+          + '" r="3" fill="' + color + '"><title>' + esc(s.name || '') + ' · ' + (labels[i] || '')
+          + '：' + aiCell(v) + '</title></circle>';
+      }).join('');
+      return '<polyline points="' + pts + '" fill="none" stroke="' + color + '" stroke-width="2"/>'
+        + dots;
     }).join('');
     var xlabels = labels.map(function (l, i) {
       if (labels.length > 13 && i % 2 === 1) return '';
       return '<text x="' + x(i).toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" font-size="10" fill="#64748b">'
         + esc(l) + '</text>';
     }).join('');
+    var legend = series.length > 1
+      ? '<div class="ai-legend">' + series.map(function (s, si) {
+          return '<span><i style="background:' + AI_COLORS[si % AI_COLORS.length] + '"></i>'
+            + esc(s.name || ('系列' + (si + 1))) + '</span>';
+        }).join('') + '</div>'
+      : '';
+    return legend + '<svg class="ai-chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet" role="img">'
+      + '<title>' + esc(r.title) + '</title>' + grid + lines + xlabels + '</svg>';
+  }
+
+  /** P1-13：柱状排行图。医生业绩等 chart=bar 指标此前错误地走折线，无法直观比较。 */
+  function renderAiBar(r) {
+    var vals = (r.series && r.series[0] && r.series[0].values) || [];
+    var labels = r.labels || [];
+    if (!vals.length) { return '<div class="ai-empty">没有可绘制的数据</div>'; }
+    var W = 640, H = 240, padL = 52, padR = 14, padT = 14, padB = 44;
+    var max = Math.max.apply(null, vals.map(function (v) { return Number(v) || 0; }));
+    if (max <= 0) { max = 1; }
+    var innerW = W - padL - padR, innerH = H - padT - padB;
+    var slot = innerW / vals.length;
+    var barW = Math.min(46, slot * 0.62);
+    var grid = '';
+    for (var g = 0; g <= 3; g++) {
+      var gy = padT + innerH * g / 3;
+      var gv = max * (1 - g / 3);
+      grid += '<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - padR) + '" y2="' + gy
+        + '" stroke="#e5e7eb" stroke-width="1"/>'
+        + '<text x="' + (padL - 6) + '" y="' + (gy + 4) + '" text-anchor="end" font-size="10" fill="#64748b">'
+        + shortNum(gv) + '</text>';
+    }
+    var bars = vals.map(function (v, i) {
+      var h = (Number(v) || 0) / max * innerH;
+      var bx = padL + slot * i + (slot - barW) / 2;
+      var by = padT + innerH - h;
+      var label = labels[i] || '';
+      return '<rect x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1)
+        + '" height="' + h.toFixed(1) + '" fill="' + AI_COLORS[0] + '" rx="2"><title>'
+        + esc(label) + '：' + aiCell(v) + '</title></rect>'
+        + '<text x="' + (padL + slot * i + slot / 2).toFixed(1) + '" y="' + (H - 14)
+        + '" text-anchor="middle" font-size="10" fill="#64748b">' + esc(label) + '</text>'
+        + '<text x="' + (padL + slot * i + slot / 2).toFixed(1) + '" y="' + (by - 4).toFixed(1)
+        + '" text-anchor="middle" font-size="10" fill="#64748b">' + esc(aiCell(v)) + '</text>';
+    }).join('');
     return '<svg class="ai-chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet" role="img">'
-      + '<title>' + esc(r.title) + '</title>' + grid
-      + '<polyline points="' + pts + '" fill="none" stroke="#0d9488" stroke-width="2"/>'
-      + dots + xlabels + '</svg>';
+      + '<title>' + esc(r.title) + '</title>' + grid + bars + '</svg>';
   }
 
   /** 手写 SVG 饼图：按 value 占比 */
@@ -11762,7 +13874,8 @@
     var total = vals.reduce(function (a, b) { return a + (Number(b) || 0); }, 0);
     if (total <= 0) { return '<div class="ai-empty">没有可绘制的数据</div>'; }
     var cx = 110, cy = 110, R = 88;
-    var palette = ['#0d9488', '#2563eb', '#d97706', '#7c3aed', '#db2777', '#059669', '#dc2626', '#64748b'];
+    // P2-8：与折线/柱状共用统一配色（CSS 变量优先），避免各图主题色不一致。
+    var palette = AI_COLORS;
     var angle = -Math.PI / 2;
     var paths = '';
     vals.forEach(function (v, i) {
@@ -11800,6 +13913,1603 @@
   ['input', 'change', 'focusout'].forEach(function (ev) {
     document.addEventListener(ev, function (e) { markDatePh(e.target); }, true);
   });
+
+
+  // ==================== v50：好用性增强（搜索 / 待办 / 表格 / 草稿 / 360 / 偏好） ====================
+
+  var UX = { enhancing: false, searchIndex: null, searchSel: -1, todoItems: [], prefsTimer: null };
+  window.UX_PREFS = {};
+  window.UX_PREFS_LOADED = false;
+
+  var UX_PAGE_NAMES = {};
+  (function buildPageNames() {
+    document.querySelectorAll('#navList .nav-item').forEach(function (item) {
+      var page = item.getAttribute('data-page');
+      var group = item.closest ? item.closest('.nav-group') : null;
+      var groupName = group ? (group.querySelector('.nav-group-head') || {}).textContent : '';
+      UX_PAGE_NAMES[page] = {
+        name: item.textContent.trim(),
+        group: groupName ? groupName.replace(/\s+/g, ' ').trim() : ''
+      };
+    });
+  })();
+
+  var UX_PAGE_HELP = {
+    overview: {
+      what: '老板每天第一眼看的经营首屏：本月到店、复诊、预约、实收，以及门店档案、套餐结算、今日日报与电话去向。',
+      caliber: '到店/复诊/预约/实收与对账报表本月 KPI、AI 助理 store.monthly 使用同一数据源（/api/v1/ops/overview-metrics）；实收 = 已收 − 已退且排除作废账单。',
+      tips: ['每张卡片下方显示“较上月”变化，可点「指标口径说明」看每个数字的算法。', '右上角「刷新」重拉数据；顶部「推送今日日报」只有公众号已接入且有人送达时才会显示已送达。']
+    },
+    workbench: {
+      what: '今日工作台：候诊叫号屏、今日候诊队列与今日预约，全部实时聚合自业务流水。',
+      caliber: '今日净收入按当日收款减退款；候诊队列只含今日登记到诊的患者。',
+      tips: ['到诊患者可直接「开始接诊 / 完成 / 取消」；今日预约可一键签到、叫号。', '叫号屏每 15 秒自动刷新一次。']
+    },
+    patients: {
+      what: '按门店隔离的患者档案库。列表支持即时搜索、计数、导出 CSV、排序和分页。',
+      caliber: '关键词同时匹配姓名、病历号、手机号；删除进回收站，可撤销或恢复；合并会把源档案历史迁移到主档。',
+      tips: ['点「详情」打开患者 360，可直接去预约、开单、建回访。', '新建档案时姓名和手机号为必填，输入过程会自动保存草稿。']
+    },
+    finance: {
+      what: '对账报表：净收入 = 收款 − 退款；欠费 = 应收 − 净已收。',
+      caliber: '选择本月区间时，顶部 KPI 直接取统一经营指标接口，与门店概览、AI 助理完全同源；跨月区间取所选范围口径。',
+      tips: ['右上角「导出 CSV」导出当前区间数据，包含口径与导出时间。', '日期筛选后可点表格列头排序、搜索、分页。']
+    },
+    schedule: {
+      what: '预约排班：日历、时间轴、列表与椅位视图；支持建预约、改约、签到、叫号。',
+      caliber: '预约数按预约日期归月，排除已取消与改约原单；到诊以是否产生到诊记录为准。',
+      tips: ['点时间轴空白可带日期时间直接约；患者 360 里点「去预约」会自动带入患者姓名和电话。']
+    },
+    bills: {
+      what: '收费管理：手工开单、收款、退款、作废与账单明细。',
+      caliber: '金额以收退款流水为唯一口径；收款不超应收，退款不超净已收。作废账单需 8 秒后生效，可立即撤销。',
+      tips: ['支持按状态筛选、列头排序、勾选批量导出 CSV。']
+    },
+    inventory: {
+      what: '库房耗材：批次效期管理，领用按效期先进先出，低量与临期自动预警。',
+      caliber: '结存 = 各批次数量之和；预警包括低于安全库存、已过期、30 天内到期。',
+      tips: ['「入库/领用/盘点」都会留流水，可在下方表格导出核对。']
+    },
+    followups: {
+      what: '回访随访：按项目规则自动生成回访任务，含 AI 外呼队列与人工回访。',
+      caliber: '待回访 = 状态 PENDING；逾期 = 应回访日早于今天仍待回访。',
+      tips: ['完成回访时填写结果与备注，便于后续统计转化。']
+    },
+    template: {
+      what: '价目与模板：医保价目、收费组合与打印模板。',
+      caliber: '价目按编码/名称/分类搜索；表格默认每页 20 行，可按名称、价格排序，并导出 CSV 发给前台。',
+      tips: ['组合金额由明细按数量重算；改价可在每行「编辑」里操作。']
+    },
+    calls: { what: '通话记录：最近来电、意图与处理结果。', caliber: 'AI 独立处理指未转人工且终态完成的通话。', tips: ['可排序、分页、导出 CSV。'] },
+    tutorial: { what: '7 步图文上手教程，按真实门店界面顺序走一遍。', caliber: '完成进度保存在账号偏好中，换设备登录后仍能看到。', tips: ['点「去门店概览」等按钮会直接跳到对应页面。'] },
+    kb: { what: '知识库：结构化数据答不了的长尾问题走这里。', caliber: '答案含金额时必须与价目表一致，否则不会播报。', tips: ['支持搜索、排序与导出。'] },
+    message: { what: '消息触达：发送记录、模板管理与通道统计。', caliber: '无接收渠道时发送记录为空，不代表发送成功。', tips: ['空态时可直接点「新建发送」开始。'] }
+  };
+
+  // ---------- 偏好同步 ----------
+  window.uxLoadPrefs = async function () {
+    var local = {};
+    try { local = JSON.parse(localStorage.getItem('chiyu_ui_prefs') || '{}') || {}; } catch (e) { local = {}; }
+    window.UX_PREFS = Object.assign({}, local);
+    try {
+      var r = await api('/api/v1/ui-prefs', { tenant: null });
+      if (r && r.prefs && Object.keys(r.prefs).length) {
+        window.UX_PREFS = Object.assign({}, local, r.prefs);
+      }
+    } catch (e) { /* 离线/接口失败时用本地偏好 */ }
+    window.UX_PREFS_LOADED = true;
+    try { localStorage.setItem('chiyu_ui_prefs', JSON.stringify(window.UX_PREFS)); } catch (e) { /* ignore */ }
+    uxApplyDisplayPrefs();
+    uxRenderFavoritesNav();
+    return window.UX_PREFS;
+  };
+
+  window.uxSavePref = function (key, value) {
+    window.UX_PREFS = window.UX_PREFS || {};
+    window.UX_PREFS[key] = value;
+    try { localStorage.setItem('chiyu_ui_prefs', JSON.stringify(window.UX_PREFS)); } catch (e) { /* ignore */ }
+    clearTimeout(UX.prefsTimer);
+    UX.prefsTimer = setTimeout(function () {
+      api('/api/v1/ui-prefs', { method: 'PUT', body: window.UX_PREFS, tenant: null }).catch(function () { /* 静默，本地已存 */ });
+    }, 500);
+  };
+
+  function uxApplyDisplayPrefs() {
+    var theme = window.UX_PREFS.theme || 'light';
+    var density = window.UX_PREFS.density || 'normal';
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('data-density', density);
+  }
+
+  window.uxSetTheme = function (theme) {
+    window.uxSavePref('theme', theme);
+    uxApplyDisplayPrefs();
+    if (document.getElementById('uxPrefsModalBody')) uxRenderPrefsModal();
+  };
+  window.uxSetDensity = function (density) {
+    window.uxSavePref('density', density);
+    uxApplyDisplayPrefs();
+    if (document.getElementById('uxPrefsModalBody')) uxRenderPrefsModal();
+  };
+
+  window.uxOpenPrefs = function () {
+    openModal('显示与个性化设置', '<div id="uxPrefsModalBody"></div>',
+      '<button class="btn btn-primary" onclick="closeModal()">完成</button>');
+    uxRenderPrefsModal();
+  };
+  function uxRenderPrefsModal() {
+    var box = document.getElementById('uxPrefsModalBody');
+    if (!box) return;
+    var theme = window.UX_PREFS.theme || 'light';
+    var density = window.UX_PREFS.density || 'normal';
+    var favs = window.UX_PREFS.favorites || [];
+    box.innerHTML = '<div class="field"><label>主题</label><div style="display:flex;gap:8px">'
+      + '<button type="button" class="btn ' + (theme === 'light' ? 'btn-primary' : 'btn-ghost') + '" onclick="uxSetTheme(\'light\')">浅色（默认）</button>'
+      + '<button type="button" class="btn ' + (theme === 'dark' ? 'btn-primary' : 'btn-ghost') + '" onclick="uxSetTheme(\'dark\')">深色</button>'
+      + '</div></div>'
+      + '<div class="field"><label>界面密度</label><div style="display:flex;gap:8px">'
+      + '<button type="button" class="btn ' + (density === 'normal' ? 'btn-primary' : 'btn-ghost') + '" onclick="uxSetDensity(\'normal\')">标准</button>'
+      + '<button type="button" class="btn ' + (density === 'compact' ? 'btn-primary' : 'btn-ghost') + '" onclick="uxSetDensity(\'compact\')">紧凑（一屏看更多）</button>'
+      + '</div></div>'
+      + '<div class="field"><label>已收藏页面（' + favs.length + '）</label>'
+      + '<div class="field-hint">打开任意页面后点标题旁的 ☆ 可加入常用，侧边栏顶部会出现「常用」分组。</div></div>'
+      + '<div class="field"><label>快捷键</label><div class="field-hint">Ctrl / Cmd + K：全局搜索页面、按钮、字段；Esc：关闭弹窗/搜索/待办面板。</div></div>';
+  }
+
+  // ---------- 面包屑 / 帮助 / 收藏 / 最近访问 ----------
+  function uxPageMeta(page) {
+    var meta = UX_PAGE_NAMES[page] || {};
+    var title = meta.name;
+    if (!title) {
+      var h = document.querySelector('#page-' + page + ' h1');
+      title = h ? h.textContent.trim() : page;
+    }
+    return { page: page, name: title, group: meta.group || '' };
+  }
+
+  window.uxOnPage = function (page, options) {
+    try {
+      uxRenderCrumb(page);
+      uxInjectPageTools(page);
+      uxTrackRecent(page);
+      uxAutoLabel(document);
+      var active = document.getElementById('page-' + page);
+      if (active) uxEnhancePage(page);
+      if (page === 'overview' || page === 'workbench') {
+        setTimeout(function () { if (window.uxRefreshTodos) window.uxRefreshTodos(); }, 30);
+      }
+      if (page === 'overview') uxRenderMobileHome();
+      document.title = uxPageMeta(page).name + ' · 齿语 AI 运营后台';
+    } catch (e) {
+      console.warn('uxOnPage', e);
+    }
+  };
+
+  function uxRenderCrumb(page) {
+    var host = document.getElementById('uxCrumb');
+    if (!host) return;
+    var meta = uxPageMeta(page);
+    var storeName = currentTenantName();
+    host.innerHTML = '<button type="button" onclick="uxOpenSearch()">工作台</button>'
+      + '<span class="sep">/</span>'
+      + (meta.group ? '<span>' + esc(meta.group) + '</span><span class="sep">/</span>' : '')
+      + '<span class="cur">' + esc(meta.name) + '</span>'
+      + '<span class="ux-crumb-store">· ' + esc(storeName) + '</span>';
+  }
+
+  function uxTrackRecent(page) {
+    if (!page) return;
+    var recent = (window.UX_PREFS.recent || []).filter(function (p) { return p !== page; });
+    recent.unshift(page);
+    if (recent.length > 8) recent = recent.slice(0, 8);
+    window.UX_PREFS.recent = recent;
+    try { localStorage.setItem('chiyu_ui_prefs', JSON.stringify(window.UX_PREFS)); } catch (e) { /* ignore */ }
+  }
+
+  function uxIsFavorite(page) {
+    return (window.UX_PREFS.favorites || []).indexOf(page) >= 0;
+  }
+
+  window.uxToggleFavorite = function (page) {
+    if (!page) page = state.currentPage;
+    var favs = (window.UX_PREFS.favorites || []).slice();
+    var i = favs.indexOf(page);
+    if (i >= 0) { favs.splice(i, 1); banner('info', '已取消收藏「' + uxPageMeta(page).name + '」'); }
+    else { favs.push(page); banner('info', '已收藏「' + uxPageMeta(page).name + '」，侧边栏顶部可快速进入'); }
+    window.uxSavePref('favorites', favs);
+    uxRenderFavoritesNav();
+    uxInjectPageTools(page, true);
+  };
+
+  function uxRenderFavoritesNav() {
+    var nav = document.getElementById('navList');
+    if (!nav) return;
+    var old = document.getElementById('uxFavGroup');
+    if (old) old.remove();
+    var favs = (window.UX_PREFS.favorites || []).filter(function (p) {
+      var item = nav.querySelector('.nav-item[data-page="' + p + '"]');
+      return item && item.style.display !== 'none';
+    });
+    if (!favs.length) return;
+    var div = document.createElement('div');
+    div.className = 'nav-group';
+    div.id = 'uxFavGroup';
+    div.setAttribute('data-group', 'uxfav');
+    div.innerHTML = '<button type="button" class="nav-group-head">常用'
+      + '<svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9l6 6 6-6"/></svg></button>'
+      + '<div class="nav-group-body">' + favs.map(function (p) {
+        var m = uxPageMeta(p);
+        return '<div class="nav-item" data-ux-fav="' + esc(p) + '" onclick="switchPage(\'' + esc(p) + '\')">'
+          + '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>'
+          + esc(m.name) + '</div>';
+      }).join('') + '</div>';
+    nav.insertBefore(div, nav.firstChild);
+    var saved = navGroupState();
+    div.classList.toggle('collapsed', !!saved['uxfav']);
+  }
+
+  function uxInjectPageTools(page, force) {
+    var el = document.getElementById('page-' + page);
+    if (!el) return;
+    var h1 = el.querySelector('.page-header h1');
+    if (!h1) return;
+    var old = h1.querySelector('.ux-page-tools');
+    if (old && force) old.remove();
+    if (h1.querySelector('.ux-page-tools')) return;
+    var wrap = document.createElement('span');
+    wrap.className = 'ux-page-tools';
+    wrap.innerHTML = '<button type="button" class="ux-page-help" title="当前页面帮助" aria-label="当前页面帮助" onclick="uxShowPageHelp(\'' + esc(page) + '\')">?</button>'
+      + '<button type="button" class="ux-page-help" title="收藏/取消收藏当前页面" aria-label="收藏当前页面" onclick="uxToggleFavorite(\'' + esc(page) + '\')">' + (uxIsFavorite(page) ? '★' : '☆') + '</button>';
+    h1.appendChild(wrap);
+  }
+
+  window.uxShowPageHelp = function (page) {
+    var help = UX_PAGE_HELP[page] || {
+      what: '当前页面用于门店日常运营。遇到数据异常可先点「刷新」或查看右上角「帮助与口径」。',
+      caliber: '页面数据均来自当前登录门店，权限由账号角色决定。',
+      tips: ['可用 Ctrl + K 全局搜索页面、按钮或字段。']
+    };
+    var meta = uxPageMeta(page);
+    var html = '<div class="field-hint" style="margin-bottom:8px"><b>' + esc(meta.name) + '</b>'
+      + (meta.group ? ' · ' + esc(meta.group) : '') + '</div>'
+      + '<div class="section-title">这个页面能做什么</div><div style="font-size:13px;line-height:1.75">' + esc(help.what) + '</div>'
+      + '<div class="section-title">口径与数据来源</div><div class="ux-caliber-box">' + esc(help.caliber) + '</div>'
+      + '<div class="section-title">小技巧</div><ul style="padding-left:18px;font-size:12.5px;line-height:1.9;color:var(--text-sub)">'
+      + (help.tips || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
+    openModal('页面帮助 · ' + meta.name, html, '<button class="btn btn-primary" onclick="closeModal()">知道了</button>');
+  };
+
+  window.uxOpenHelp = function () {
+    var pages = Object.keys(UX_PAGE_HELP).map(function (p) {
+      var m = uxPageMeta(p);
+      return '<button type="button" class="ux-todo-chip" onclick="closeModal();switchPage(\'' + esc(p) + '\');setTimeout(function(){uxShowPageHelp(\'' + esc(p) + '\')},200)">'
+        + esc(m.name) + '</button>';
+    }).join('');
+    openModal('帮助与口径',
+      '<div class="field-hint" style="margin-bottom:10px">齿语 AI 运营后台 v50 · 所有经营数字按统一口径计算；下面可查看各页面说明。</div>'
+      + '<div class="ux-todo-strip">' + pages + '</div>'
+      + '<div class="section-title">快捷键</div>'
+      + '<div class="field-hint">Ctrl / Cmd + K 全局搜索 · Esc 关闭弹窗/搜索/待办 · 表格列头可点击排序 · 表格工具栏可导出 CSV</div>'
+      + '<div class="section-title">遇到问题</div>'
+      + '<div class="field-hint">在「使用反馈」提交问题或建议，平台运营回复后会显示在列表；数据异常请先点刷新或重试。</div>',
+      '<button class="btn btn-primary" onclick="closeModal()">关闭</button>');
+  };
+
+  window.uxOpenChangelog = function () {
+    openModal('更新日志',
+      '<div class="section-title">v51 · 2026-12-16</div>'
+      + '<ul style="padding-left:18px;font-size:12.5px;line-height:1.9;color:var(--text-sub)">'
+      + '<li>经营闭环可纠错：到诊可撤销、已到店预约可回退（需管理员并填写原因），删除档案前会校验未完成的预约、就诊与欠费。</li>'
+      + '<li>数据口径统一：收款与退款分列，作废单流水单列并可切换是否计入；客单价按已收款账单计算；复诊率统一为百分比；门店概览、对账报表与 AI 助理口径一致。</li>'
+      + '<li>日报改为「今日预约 / 已到店 / 未到店 / 到诊率」，与预约排班同一口径；推送前可预览编辑并留档。</li>'
+      + '<li>叫号屏显示当前叫号；小程序员工端按已预约 / 已到店 / 叫号中 / 已完成分组展示。</li>'
+      + '<li>录入更规范：预约校验营业时间与预约范围，支付方式、月份、状态等参数填错会给出明确提示。</li>'
+      + '<li>订阅账单：AI 套餐月费与门店系统月费分开显示，账单与发票金额一致；未开始的账期不能提前出账，发票可作废。</li>'
+      + '<li>安全与体验：建档草稿不再在浏览器保存证件号与病史，并按账号隔离；CSV 导出已做公式注入防护并记录筛选条件。</li>'
+      + '</ul>'
+      + '<div class="section-title">v50 · 2026-12-16</div>'
+      + '<ul style="padding-left:18px;font-size:12.5px;line-height:1.9;color:var(--text-sub)">'
+      + '<li>首屏经营指标统一口径：增加较上月、去年同月、更新时间和口径说明，对账报表与 AI 助理同源。</li>'
+      + '<li>日报推送显示真实送达状态：未接入 / 无人绑定 / 窗口过期 / 失败不再显示“已推送”。</li>'
+      + '<li>AI 助理明确显示当前门店与数据范围，提到其它门店直接拒绝并提示切换。</li>'
+      + '<li>新增全局搜索（Ctrl+K）、面包屑、常用收藏、今日待办与通知角标、列排序/分页/批量导出。</li>'
+      + '<li>患者 360 详情与去预约/开单/回访快捷动作；弹窗支持 Esc 关闭与焦点归位。</li>'
+      + '<li>表单必填校验与草稿；删除类操作 8 秒内可撤销；教程进度跨设备同步。</li>'
+      + '<li>深色/紧凑模式、移动端快捷工作台、全站无障碍标签补齐。</li>'
+      + '</ul>'
+      + '<div class="section-title">v49</div>'
+      + '<div class="field-hint">CORS 白名单修复、并发鉴权与计费加固。小程序：H5 版（/miniapp/）与微信端已接入真实接口；微信体验版 / 正式版需上传新包后生效。</div>',
+      '<button class="btn btn-primary" onclick="closeModal()">关闭</button>');
+  };
+
+  // ---------- 全局搜索（Ctrl/Cmd + K） ----------
+  function uxBuildSearchIndex() {
+    var index = [];
+    var seen = {};
+    function add(entry) {
+      var key = entry.kind + '|' + entry.page + '|' + entry.label;
+      if (seen[key]) return;
+      seen[key] = true;
+      index.push(entry);
+    }
+    Object.keys(UX_PAGE_NAMES).forEach(function (page) {
+      var meta = UX_PAGE_NAMES[page];
+      if (!meta.name) return;
+      add({ kind: '页面', label: meta.name, page: page, sub: meta.group, norm: (meta.name + ' ' + meta.group + ' ' + page).toLowerCase() });
+      var el = document.getElementById('page-' + page);
+      if (!el) return;
+      var help = UX_PAGE_HELP[page];
+      if (help) {
+        add({ kind: '口径', label: meta.name + ' · 指标口径与帮助', page: page, sub: help.caliber, norm: (meta.name + ' ' + help.what + ' ' + help.caliber + ' ' + (help.tips || []).join(' ')).toLowerCase(), help: true });
+      }
+      el.querySelectorAll('button, a[onclick], [role="button"]').forEach(function (btn) {
+        var label = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!label || label.length > 14) return;
+        if (btn.closest && (btn.closest('.row-actions') || btn.closest('td'))) return;
+        var perm = btn.getAttribute('data-perm');
+        if (perm && !has(perm)) return;
+        if (btn.style.display === 'none') return;
+        add({ kind: '按钮', label: label, page: page, sub: meta.name, norm: (label + ' ' + meta.name + ' ' + (btn.getAttribute('title') || '')).toLowerCase(), btnLabel: label });
+      });
+      el.querySelectorAll('input[id], select[id], textarea[id]').forEach(function (input) {
+        var label = input.getAttribute('placeholder') || input.getAttribute('aria-label') || input.getAttribute('title') || '';
+        var field = input.closest ? input.closest('.field, .filter-field') : null;
+        var lab = field ? (field.querySelector('label, .filter-label') || {}).textContent : '';
+        if (lab) lab = lab.replace(/\s+/g, ' ').trim();
+        if (!label && !lab) return;
+        add({ kind: '字段', label: lab || label, page: page, sub: (lab && label) ? label : meta.name, norm: ((lab || '') + ' ' + label + ' ' + (input.id || '') + ' ' + meta.name).toLowerCase(), fieldId: input.id, placeholder: input.getAttribute('placeholder') || '' });
+      });
+    });
+    return index;
+  }
+
+  var UX_SEARCH_RESULTS = [];
+
+  window.uxOpenSearch = function () {
+    var overlay = document.getElementById('uxSearchOverlay');
+    if (!overlay) return;
+    if (!UX.searchIndex) {
+      try { UX.searchIndex = uxBuildSearchIndex(); } catch (e) { UX.searchIndex = []; }
+    }
+    overlay.classList.add('show');
+    var input = document.getElementById('uxSearchInput');
+    if (input) {
+      input.value = '';
+      uxRenderSearchResults('');
+      setTimeout(function () { input.focus(); }, 30);
+    }
+  };
+
+  window.uxCloseSearch = function () {
+    var overlay = document.getElementById('uxSearchOverlay');
+    if (overlay) overlay.classList.remove('show');
+  };
+
+  function uxRenderSearchResults(q) {
+    var box = document.getElementById('uxSearchResults');
+    if (!box) return;
+    var query = String(q || '').trim().toLowerCase();
+    var index = UX.searchIndex || [];
+    var results;
+    if (!query) {
+      var recent = (window.UX_PREFS.recent || []).map(function (p) {
+        var m = uxPageMeta(p);
+        return { kind: '最近', label: m.name, page: p, sub: m.group };
+      }).filter(function (r) { return UX_PAGE_NAMES[r.page]; });
+      results = recent.concat(index.filter(function (e) { return e.kind === '页面'; }));
+      var seenR = {};
+      results = results.filter(function (r) {
+        var k = r.page + r.label; if (seenR[k]) return false; seenR[k] = true; return true;
+      });
+    } else {
+      var terms = query.split(/\s+/).filter(Boolean);
+      results = index.filter(function (e) {
+        var hay = e.norm || (e.kind + ' ' + e.label + ' ' + (e.sub || '')).toLowerCase();
+        return terms.every(function (t) { return hay.indexOf(t) >= 0; });
+      }).map(function (e) {
+        var score = 0;
+        if (e.label.toLowerCase() === query) score += 100;
+        if (e.label.toLowerCase().indexOf(query) === 0) score += 40;
+        if (e.label.toLowerCase().indexOf(query) >= 0) score += 20;
+        if (e.page && uxPageMeta(e.page).name.toLowerCase().indexOf(query) >= 0) score += 10;
+        if (e.kind === '页面') score += 5;
+        if ((window.UX_PREFS.favorites || []).indexOf(e.page) >= 0) score += 3;
+        return { entry: e, score: score };
+      }).sort(function (a, b) { return b.score - a.score; }).slice(0, 24).map(function (x) { return x.entry; });
+    }
+    UX_SEARCH_RESULTS = results;
+    UX.searchSel = results.length ? 0 : -1;
+    if (!results.length) {
+      box.innerHTML = '<div class="ux-search-empty">没有找到「' + esc(q) + '」相关的页面、按钮或字段。<br>试试「预约」「患者」「导出」「客单价」，或按 Esc 关闭。</div>';
+      return;
+    }
+    var html = '';
+    var lastGroup = '';
+    results.forEach(function (r, i) {
+      var g = r.kind === '页面' || r.kind === '最近' ? '页面' : r.kind;
+      if (g !== lastGroup) {
+        if (lastGroup) html += '</div>';
+        html += '<div class="ux-search-group">' + (g === '页面' || g === '最近' ? '页面' : (g === '按钮' ? '按钮与操作' : (g === '字段' ? '表单字段' : '口径与帮助'))) + '</div><div>';
+        lastGroup = g;
+      }
+      html += '<div class="ux-search-item' + (i === 0 ? ' active' : '') + '" role="option" data-idx="' + i + '">'
+        + '<span class="ux-search-kind">' + esc(r.kind === '最近' ? '最近' : r.kind) + '</span>'
+        + '<span>' + esc(r.label) + '</span>'
+        + '<span class="ux-search-sub">' + esc(r.sub || '') + '</span></div>';
+    });
+    box.innerHTML = html + '</div>';
+    box.querySelectorAll('.ux-search-item').forEach(function (node) {
+      node.addEventListener('click', function () { uxRunSearchResult(Number(node.getAttribute('data-idx'))); });
+      node.addEventListener('mousemove', function () {
+        UX.searchSel = Number(node.getAttribute('data-idx'));
+        box.querySelectorAll('.ux-search-item').forEach(function (n) { n.classList.toggle('active', n === node); });
+      });
+    });
+  }
+
+  function uxRunSearchResult(idx) {
+    var r = UX_SEARCH_RESULTS[idx];
+    if (!r) return;
+    window.uxCloseSearch();
+    if (!r.page) return;
+    switchPage(r.page);
+    setTimeout(function () {
+      var scope = document.getElementById('page-' + r.page);
+      if (!scope) return;
+      if (r.help) { uxShowPageHelp(r.page); return; }
+      if (r.kind === '页面' || r.kind === '最近') {
+        if (r.kind === '最近' || r.kind === '页面') return;
+      }
+      if (r.kind === '按钮' && r.btnLabel) {
+        var btn = null;
+        scope.querySelectorAll('button, a[onclick]').forEach(function (b) {
+          if (!btn && (b.textContent || '').replace(/\s+/g, ' ').trim() === r.btnLabel) btn = b;
+        });
+        if (btn) {
+          btn.classList.add('ux-flash');
+          setTimeout(function () { btn.classList.remove('ux-flash'); }, 1600);
+          try { btn.click(); } catch (e) { /* ignore */ }
+        }
+        return;
+      }
+      if (r.kind === '字段') {
+        var field = null;
+        if (r.fieldId) field = document.getElementById(r.fieldId);
+        if (!field && r.placeholder) {
+          scope.querySelectorAll('input,select,textarea').forEach(function (f) {
+            if (!field && f.getAttribute('placeholder') === r.placeholder) field = f;
+          });
+        }
+        if (field) {
+          field.classList.add('ux-flash');
+          if (field.scrollIntoView) field.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          setTimeout(function () { field.classList.remove('ux-flash'); }, 1800);
+          setTimeout(function () { try { field.focus(); } catch (e) { /* ignore */ } }, 120);
+        }
+      }
+    }, 220);
+  }
+
+  (function bindSearchKeyboard() {
+    document.addEventListener('keydown', function (e) {
+      var overlay = document.getElementById('uxSearchOverlay');
+      var open = overlay && overlay.classList.contains('show');
+      if (!open) return;
+      var box = document.getElementById('uxSearchResults');
+      if (e.key === 'Escape') { e.preventDefault(); window.uxCloseSearch(); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!UX_SEARCH_RESULTS.length) return;
+        e.preventDefault();
+        var delta = e.key === 'ArrowDown' ? 1 : -1;
+        UX.searchSel = (UX.searchSel + delta + UX_SEARCH_RESULTS.length) % UX_SEARCH_RESULTS.length;
+        if (box) {
+          box.querySelectorAll('.ux-search-item').forEach(function (n) {
+            var idx = Number(n.getAttribute('data-idx'));
+            n.classList.toggle('active', idx === UX.searchSel);
+            if (idx === UX.searchSel && n.scrollIntoView) n.scrollIntoView({ block: 'nearest' });
+          });
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (UX.searchSel >= 0) uxRunSearchResult(UX.searchSel);
+      }
+    });
+    document.addEventListener('input', function (e) {
+      if (e.target && e.target.id === 'uxSearchInput') uxRenderSearchResults(e.target.value);
+    });
+  })();
+
+  // ---------- 全局快捷键 / Esc / 焦点陷阱 ----------
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault();
+      window.uxOpenSearch();
+      return;
+    }
+    if (e.key === 'Escape') {
+      var overlay = document.getElementById('uxSearchOverlay');
+      if (overlay && overlay.classList.contains('show')) { e.preventDefault(); window.uxCloseSearch(); return; }
+      var todo = document.getElementById('uxTodoPanel');
+      if (todo && todo.classList.contains('show')) { e.preventDefault(); window.uxCloseTodoPanel(); return; }
+      var mask = document.getElementById('modalMask');
+      if (mask && mask.classList.contains('show')) { e.preventDefault(); window.closeModal(); return; }
+      var ai = document.getElementById('aiMask');
+      if (ai && ai.classList.contains('show')) { e.preventDefault(); window.closeAssistant(); return; }
+    }
+    if (e.key === 'Tab') {
+      var m = document.getElementById('modalMask');
+      if (m && m.classList.contains('show')) {
+        var focusables = m.querySelectorAll('button:not([disabled]), [href], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+        var arr = Array.prototype.filter.call(focusables, function (el) { return el.offsetParent !== null || el === document.activeElement; });
+        if (!arr.length) return;
+        var first = arr[0], last = arr[arr.length - 1];
+        if (e.shiftKey && (document.activeElement === first || !m.contains(document.activeElement))) {
+          e.preventDefault(); try { last.focus(); } catch (err) { /* ignore */ }
+        } else if (!e.shiftKey && (document.activeElement === last || !m.contains(document.activeElement))) {
+          e.preventDefault(); try { first.focus(); } catch (err) { /* ignore */ }
+        }
+      }
+    }
+  });
+
+  // ---------- 今日待办 ----------
+  function uxTodoIcon(ch) { return '<span class="ux-todo-ico" aria-hidden="true">' + ch + '</span>'; }
+
+  window.uxToggleTodoPanel = function () {
+    var panel = document.getElementById('uxTodoPanel');
+    var mask = document.getElementById('uxTodoMask');
+    if (!panel) return;
+    var show = !panel.classList.contains('show');
+    panel.classList.toggle('show', show);
+    panel.setAttribute('aria-hidden', show ? 'false' : 'true');
+    if (mask) mask.classList.toggle('show', show);
+    if (show) window.uxRefreshTodos();
+  };
+  window.uxCloseTodoPanel = function () {
+    var panel = document.getElementById('uxTodoPanel');
+    var mask = document.getElementById('uxTodoMask');
+    if (panel) { panel.classList.remove('show'); panel.setAttribute('aria-hidden', 'true'); }
+    if (mask) mask.classList.remove('show');
+  };
+
+  var uxTodosBusy = null;
+  var uxTodosLastStart = 0;
+  window.uxRefreshTodos = async function (force) {
+    if (!state.token || !state.me) return;
+    // R7-P2-11：首屏有多个入口（登录、切页、概览加载完）触发待办刷新：
+    // 进行中的请求直接复用；3 秒内刚刷新过的也不再重复请求
+    if (uxTodosBusy) return uxTodosBusy;
+    if (!force && Date.now() - uxTodosLastStart < 3000) return;
+    uxTodosLastStart = Date.now();
+    uxTodosBusy = (async function () {
+    var today = todayStr();
+    var items = [];
+    var reqs = [];
+    if (has('ops:followup:view')) {
+      // 分页接口只返回第一页，角标数量必须用 total；逾期数从第一页（最多 100 条）里数
+      reqs.push(api('/api/v1/ops/followups?status=PENDING&limit=100').then(function (list) {
+        var arr = (Array.isArray(list) ? list : (list && list.items)) || [];
+        var total = Array.isArray(list) ? arr.length : Number((list && list.total) || 0);
+        var overdue = arr.filter(function (t) { return t.dueDate && String(t.dueDate).slice(0, 10) < today; }).length;
+        if (total) {
+          items.push({ key: 'followup', icon: '访', title: '待回访任务', count: total, hot: overdue > 0,
+            sub: (overdue ? '其中逾期 ' + overdue + ' 条 · ' : '') + '点此进入回访随访处理', page: 'followups' });
+        }
+      }).catch(function () {}));
+    }
+    if (has('clinic:bill:view')) {
+      reqs.push(api('/api/v1/clinic/bills?unpaidOnly=true').then(function (list) {
+        var arr = (list || []).filter(function (b) { return b.status !== 'VOID'; });
+        var remain = arr.reduce(function (s, b) { return s + Math.max(0, Number(b.receivable || 0) - (Number(b.paidAmount || 0) - Number(b.refundedAmount || 0))); }, 0);
+        if (arr.length) {
+          items.push({ key: 'bills', icon: '款', title: '未结清账单', count: arr.length, hot: true,
+            sub: '待收合计 ' + money(remain) + ' · 点此进入收费管理', page: 'bills' });
+        }
+      }).catch(function () {}));
+    }
+    if (has('ops:inventory:view')) {
+      reqs.push(api('/api/v1/ops/inventory/alerts').then(function (list) {
+        var arr = list || [];
+        if (arr.length) {
+          items.push({ key: 'inventory', icon: '库', title: '耗材库存预警', count: arr.length, hot: true,
+            sub: '低库存 / 临期 / 已过期 · 点此进入库房耗材', page: 'inventory' });
+        }
+      }).catch(function () {}));
+    }
+    if (has('ops:schedule:view')) {
+      reqs.push(api('/api/v1/ops/schedule/appointments?from=' + today + '&to=' + today).then(function (list) {
+        var arr = (list || []).filter(function (a) { return a.status === 'CONFIRMED' || a.status === 'ARRIVED'; });
+        if (arr.length) {
+          items.push({ key: 'appts', icon: '约', title: '今日预约', count: arr.length, hot: false,
+            sub: '今日还有 ' + arr.length + ' 个有效预约 · 点此进入预约排班', page: 'schedule' });
+        }
+      }).catch(function () {}));
+    }
+    if (has('clinic:workbench')) {
+      reqs.push(api('/api/v1/clinic/workbench').then(function (d) {
+        var k = (d && d.kpi) || {};
+        var waiting = Number(k.waiting || 0);
+        if (waiting > 0) {
+          items.push({ key: 'waiting', icon: '候', title: '候诊患者', count: waiting, hot: false,
+            sub: '还有 ' + waiting + ' 位患者候诊 · 点此进入今日工作', page: 'workbench' });
+        }
+      }).catch(function () {}));
+    }
+    if (has('feedback:manage') && isPlatformUser()) {
+      reqs.push(api('/api/v1/admin/feedback?status=PENDING&limit=200', { tenant: null }).then(function (list) {
+        var arr = list || [];
+        if (arr.length) {
+          items.push({ key: 'feedback', icon: '馈', title: '待回复反馈', count: arr.length, hot: true,
+            sub: '商户提交的问题待处理 · 点此进入使用反馈', page: 'feedback' });
+        }
+      }).catch(function () {}));
+    }
+    await Promise.all(reqs);
+    UX.todoItems = items;
+    var total = items.reduce(function (s, it) { return s + Number(it.count || 0); }, 0);
+    var badge = document.getElementById('uxTodoBadge');
+    if (badge) {
+      badge.textContent = total > 99 ? '99+' : String(total);
+      badge.hidden = total <= 0;
+    }
+    var bell = document.getElementById('uxTodoBtn');
+    if (bell) bell.classList.toggle('has-todo', total > 0);
+
+    var body = document.getElementById('uxTodoBody');
+    if (body) {
+      body.innerHTML = items.length ? items.map(function (it) {
+        return '<button type="button" class="ux-todo-item" onclick="uxTodoGo(\'' + esc(it.page) + '\')">'
+          + uxTodoIcon(it.icon)
+          + '<span class="ux-todo-main"><span class="ux-todo-title">' + esc(it.title)
+          + '<span class="ux-todo-sub">' + esc(it.sub) + '</span></span></span>'
+          + '<span class="ux-todo-count' + (it.hot ? ' hot' : '') + '">' + esc(it.count) + '</span></button>';
+      }).join('') : '<div class="ux-todo-empty">今天没有待办事项，所有预约、回访、欠费与库存都在正轨上。</div>';
+    }
+    ['uxTodoCard', 'uxWbTodoCard'].forEach(function (id) {
+      var card = document.getElementById(id);
+      if (!card) return;
+      if (!items.length) {
+        card.innerHTML = '<div class="ux-todo-card-title">今日待办'
+          + '<span class="ux-meta-chip">更新于 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + '</span></div>'
+          + '<div class="ux-todo-strip"><span class="ux-meta-chip">暂无待办：没有逾期回访、欠费、低库存或候诊积压</span></div>';
+      } else {
+        card.innerHTML = '<div class="ux-todo-card-title">今日待办 <span class="ux-todo-count' + (total > 0 ? ' hot' : '') + '" style="margin-left:6px">' + total + ' 项</span>'
+          + '<span class="ux-meta-chip">更新于 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + '</span></div>'
+          + '<div class="ux-todo-strip">' + items.map(function (it) {
+            return '<button type="button" class="ux-todo-chip' + (it.hot ? ' hot' : '') + '" onclick="uxTodoGo(\'' + esc(it.page) + '\')">'
+              + esc(it.title) + ' <b>' + esc(it.count) + '</b>'
+              + (it.hot ? '<span class="u">需处理</span>' : '') + '</button>';
+          }).join('') + '</div>';
+      }
+    });
+    })().finally(function () { uxTodosBusy = null; });
+    return uxTodosBusy;
+  };
+
+  window.uxTodoGo = function (page) {
+    window.uxCloseTodoPanel();
+    if (page) switchPage(page);
+  };
+
+  // ---------- 移动端快捷首页 ----------
+  function uxRenderMobileHome() {
+    var page = document.getElementById('page-overview');
+    if (!page) return;
+    var old = document.getElementById('uxMobileHome');
+    if (old) old.remove();
+    var header = page.querySelector('.page-header');
+    var div = document.createElement('div');
+    div.id = 'uxMobileHome';
+    div.className = 'ux-mobile-home';
+    div.innerHTML = '<div class="card" style="margin-bottom:0">'
+      + '<div style="display:flex;align-items:center;justify-content:space-between">'
+      + '<b style="font-size:14px">移动工作台</b><a href="javascript:;" onclick="uxToggleTodoPanel()">查看今日待办 →</a></div>'
+      + '<div class="ux-mobile-actions">'
+      + '<button type="button" onclick="switchPage(\'workbench\')"><b>叫号</b>候诊叫号屏</button>'
+      + '<button type="button" onclick="openCheckIn()"><b>到诊</b>登记到诊</button>'
+      + '<button type="button" onclick="openPatientModal()"><b>建档</b>新建档案</button>'
+      + '<button type="button" onclick="switchPage(\'bills\')"><b>开单</b>收费管理</button>'
+      + '</div></div>';
+    if (header && header.nextSibling) page.insertBefore(div, header.nextSibling);
+    else page.insertBefore(div, page.firstChild);
+  }
+
+  // ---------- 无障碍：自动补 aria-label / scope ----------
+  function uxAutoLabel(root) {
+    if (!root) return;
+    root.querySelectorAll('input, select, textarea').forEach(function (el) {
+      if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby')) return;
+      var id = el.id;
+      var hasLabel = false;
+      if (id) {
+        try { hasLabel = !!document.querySelector('label[for="' + id.replace(/"/g, '\\"') + '"]'); } catch (e) { hasLabel = false; }
+      }
+      if (!hasLabel && el.closest) hasLabel = !!el.closest('label');
+      if (hasLabel) return;
+      var text = el.getAttribute('placeholder') || el.getAttribute('title') || '';
+      if (!text && el.closest) {
+        var field = el.closest('.field, .filter-field, td, .toolbar');
+        if (field) {
+          var lab = field.querySelector('label, .filter-label, .field-label');
+          if (lab) text = lab.textContent.replace(/\s+/g, ' ').replace(/\*/g, '').trim();
+        }
+      }
+      if (!text && el.tagName === 'SELECT') text = '请选择';
+      if (!text) text = '输入框';
+      el.setAttribute('aria-label', text);
+    });
+    root.querySelectorAll('th').forEach(function (th) {
+      if (!th.getAttribute('scope')) th.setAttribute('scope', 'col');
+    });
+    root.querySelectorAll('button').forEach(function (btn) {
+      if (btn.getAttribute('aria-label')) return;
+      var txt = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!txt || txt === '×' || txt === '&times;') {
+        btn.setAttribute('aria-label', btn.getAttribute('title') || '关闭');
+      }
+    });
+    root.querySelectorAll('table').forEach(function (t) {
+      if (!t.getAttribute('aria-label')) {
+        var h = t.closest ? t.closest('.card, .modal-body, .page') : null;
+        var title = h ? (h.querySelector('.card-title, h3, h1') || {}).textContent : '';
+        if (title) t.setAttribute('aria-label', title.replace(/\s+/g, ' ').trim());
+      }
+    });
+  }
+
+  // ---------- 表格增强：计数 / 排序 / 分页 / 勾选批量导出 / CSV / 列设置 ----------
+  function uxPageSizeDefault() { return Number(window.UX_PREFS.tablePageSize || 20); }
+
+  window.uxDownloadCsv = function (filename, lines) {
+    var csv = '\uFEFF' + lines.map(function (row) {
+      return row.map(function (cell) {
+        var v = cell === null || cell === undefined ? '' : String(cell);
+        // R7-P1-4 CSV 公式注入防护：以 = + - @ 制表/回车 开头的内容前置单引号，
+        // Excel/WPS 会按文本原样显示；纯数字（含负数）不处理，避免金额被转成文本
+        if (/^[=+@\t\r]/.test(v) || (/^-.*/.test(v) && !/^-(\d|[¥￥]\d)/.test(v))) v = "'" + v;
+        if (/[",\r\n]/.test(v)) v = '"' + v.replace(/"/g, '""') + '"';
+        return v;
+      }).join(',');
+    }).join('\r\n');
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    if (window.uxToast) window.uxToast('已导出 ' + filename);
+  };
+
+  window.uxToast = function (text, opts) {
+    var wrap = document.getElementById('uxToastWrap');
+    if (!wrap) return;
+    var o = opts || {};
+    var el = document.createElement('div');
+    el.className = 'ux-toast' + (o.type === 'error' ? ' err' : '');
+    el.setAttribute('role', o.type === 'error' ? 'alert' : 'status');
+    el.innerHTML = '<span>' + esc(text) + '</span>'
+      + (o.actionLabel ? '<button type="button" data-ux-toast-act="1">' + esc(o.actionLabel) + '</button>' : '');
+    var timer = null;
+    function close() {
+      clearTimeout(timer);
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }
+    if (o.actionLabel) {
+      el.querySelector('[data-ux-toast-act]').addEventListener('click', function () {
+        close();
+        if (typeof o.onAction === 'function') o.onAction();
+      });
+    }
+    wrap.appendChild(el);
+    timer = setTimeout(close, o.duration || 4000);
+  };
+
+  /** R7-P2-10：把当前页面生效的筛选条件逐项写出来，导出文件日后才能还原口径 */
+  function uxActiveFilters(page) {
+    var out = [];
+    var nodes = document.querySelectorAll('#page-' + page + ' .toolbar input, #page-' + page
+      + ' .toolbar select, #page-' + page + ' .filters input, #page-' + page + ' .filters select,'
+      + ' #page-' + page + ' .ux-filter-bar input, #page-' + page + ' .ux-filter-bar select');
+    Array.prototype.forEach.call(nodes, function (el) {
+      if (el.type === 'hidden' || el.type === 'checkbox' || el.disabled) return;
+      var value = el.type === 'radio' ? (el.checked ? el.value : '') : el.value;
+      if (el.tagName === 'SELECT' && el.selectedIndex >= 0) value = el.options[el.selectedIndex].text;
+      value = String(value || '').trim();
+      if (!value || /^(全部|请选择|不限|—|-)$/.test(value)) return;
+      var field = el.closest('.field, .filter, label');
+      var labelEl = field ? field.querySelector('label, span, .k') : null;
+      var label = (el.placeholder && !/搜索|请输入/.test(el.placeholder)) ? el.placeholder
+        : labelEl ? labelEl.textContent : '';
+      label = String(label || '').replace(/[:：*]/g, '').trim();
+      out.push((label || '关键词') + '：' + value);
+    });
+    return out;
+  }
+
+  function uxCsvMeta(page, table) {
+    var titleEl = document.querySelector('#page-' + page + ' .page-header h1');
+    var title = titleEl ? titleEl.textContent.replace(/[?☆★]/g, '').trim() : '';
+    var help = UX_PAGE_HELP[page];
+    var filters = uxActiveFilters(page);
+    return [
+      ['导出时间', new Date().toLocaleString('zh-CN', { hour12: false })],
+      ['导出页面', title || uxPageMeta(page).name],
+      ['数据口径', (help && help.caliber) || ('当前门店：' + currentTenantName())],
+      ['数据范围', '当前门店（' + currentTenantName() + '）'
+        + (filters.length ? '筛选条件：' + filters.join('；') : '未设置筛选条件（全部数据）')]
+    ];
+  }
+
+  function uxTableDataRows(table) {
+    if (!table.tBodies || !table.tBodies[0]) return [];
+    return Array.prototype.filter.call(table.tBodies[0].rows, function (tr) {
+      if (tr.classList.contains('sum-row')) return false;
+      if (tr.querySelector('td[colspan]')) return false;
+      if (tr.querySelector('.ux-empty-row')) return false;
+      return true;
+    });
+  }
+
+  function uxTableHeaders(table) {
+    var row = table.tHead && table.tHead.rows && table.tHead.rows[0];
+    if (!row) return [];
+    return Array.prototype.slice.call(row.cells).filter(function (th) { return !th.classList.contains('ux-check-col'); });
+  }
+
+  function uxExportTable(table, onlySelected) {
+    var page = state.currentPage;
+    var st = table._ux || {};
+    var allTh = table.tHead && table.tHead.rows[0] ? Array.prototype.slice.call(table.tHead.rows[0].cells) : [];
+    var headers = allTh.filter(function (th) { return !th.classList.contains('ux-check-col') && th.style.display !== 'none'; });
+    var keepIdx = headers.map(function (th) { return allTh.indexOf(th); });
+    var rows = uxTableDataRows(table).filter(function (tr) {
+      if (onlySelected) return st.selected && st.selected.has(tr);
+      return true;
+    });
+    var lines = uxCsvMeta(page, table);
+    lines.push([]);
+    lines.push(headers.map(function (th) { return th.textContent.replace(/[▲▼⇅]/g, '').replace(/\s+/g, ' ').trim(); }));
+    rows.forEach(function (tr) {
+      var cells = Array.prototype.slice.call(tr.cells);
+      lines.push(keepIdx.map(function (ci) {
+        var c = cells[ci];
+        return c ? c.textContent.replace(/\s+/g, ' ').trim() : '';
+      }));
+    });
+    var titleEl = document.querySelector('#page-' + page + ' .page-header h1');
+    var base = (titleEl ? titleEl.textContent.replace(/[?☆★]/g, '').trim() : '导出').replace(/[\\/:*?"<>|]/g, '');
+    var ts = new Date().toISOString().replace(/[-:T]/g, '').substring(0, 14);
+    window.uxDownloadCsv(base + (onlySelected ? '_已选' : '') + '_' + ts + '.csv', lines);
+  }
+
+  function uxApplyTable(table) {
+    var st = table._ux;
+    if (!st) return;
+    var rows = uxTableDataRows(table);
+    var total = rows.length;
+    var size = st.pageSize || 20;
+    var pages = Math.max(1, Math.ceil(total / size));
+    if (st.page > pages) st.page = pages;
+    if (st.page < 1) st.page = 1;
+    var start = (st.page - 1) * size;
+    rows.forEach(function (tr, i) {
+      tr.style.display = (i >= start && i < start + size) ? '' : 'none';
+    });
+    Array.prototype.forEach.call(table.tBodies[0].rows, function (tr) {
+      if (tr.querySelector('td[colspan]')) tr.style.display = '';
+    });
+    if (st.countEl) st.countEl.innerHTML = total
+      ? '共 <b>' + total + '</b> 条' + (total > size ? '（第 ' + (start + 1) + '–' + Math.min(total, start + size) + ' 条）' : '')
+      : '共 <b>0</b> 条';
+    if (st.pagerEl) {
+      st.pagerEl.style.display = total > size ? '' : 'none';
+      if (st.pagerInfo) st.pagerInfo.textContent = '第 ' + st.page + ' / ' + pages + ' 页 · 共 ' + total + ' 条';
+      if (st.prevBtn) st.prevBtn.disabled = st.page <= 1;
+      if (st.nextBtn) st.nextBtn.disabled = st.page >= pages;
+    }
+    if (st.batchBar) {
+      var n = st.selected ? st.selected.size : 0;
+      st.batchBar.classList.toggle('show', n > 0);
+      if (st.batchInfo) st.batchInfo.textContent = '已选 ' + n + ' 项';
+    }
+  }
+
+  function uxSortTable(table, visualCol, keepDir) {
+    var st = table._ux;
+    if (!st) return;
+    var ths = table.tHead && table.tHead.rows[0] ? Array.prototype.slice.call(table.tHead.rows[0].cells) : [];
+    var th = ths[visualCol];
+    if (!th) return;
+    if (keepDir) {
+      st.sort = { col: visualCol, dir: keepDir };
+    } else if (st.sort && st.sort.col === visualCol) {
+      st.sort.dir = st.sort.dir === 'asc' ? 'desc' : 'asc';
+    } else {
+      st.sort = { col: visualCol, dir: 'asc' };
+    }
+    var rows = uxTableDataRows(table);
+    var dir = st.sort.dir === 'asc' ? 1 : -1;
+    function cellOf(tr) {
+      var c = tr.cells[visualCol];
+      return c ? c.textContent.replace(/\s+/g, ' ').trim() : '';
+    }
+    function numOf(v) {
+      var s = v.replace(/[¥￥,\s%]/g, '');
+      if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s);
+      return null;
+    }
+    rows.sort(function (a, b) {
+      var va = cellOf(a), vb = cellOf(b);
+      var na = numOf(va), nb = numOf(vb);
+      if (na !== null && nb !== null) return (na - nb) * dir;
+      return va.localeCompare(vb, 'zh-CN') * dir;
+    });
+    var tbody = table.tBodies[0];
+    rows.forEach(function (r) { tbody.appendChild(r); });
+    // R7-P2-7：数据行被整体挪到表尾后，合计行会被顶到第一行；排序后把合计行放回最后
+    Array.prototype.forEach.call(tbody.querySelectorAll('tr.sum-row, tr:has(td[colspan])'), function (tr) {
+      tbody.appendChild(tr);
+    });
+    ths.forEach(function (h) {
+      if (!h.classList.contains('ux-sortable')) return;
+      h.dataset.sortDir = (h === th) ? st.sort.dir : '';
+      var arrow = h.querySelector('.ux-sort-arrow');
+      if (arrow) arrow.textContent = (h === th) ? (st.sort.dir === 'asc' ? '▲' : '▼') : '⇅';
+    });
+    uxApplyTable(table);
+  }
+
+  function uxEnhanceTable(table, page, idx) {
+    if (!table || !table.tBodies || !table.tBodies[0]) return;
+    if (table.classList.contains('ai-table') || table.classList.contains('chair-grid')) return;
+    if (table.closest && table.closest('.tooth-chart, .ux-skip, .tut-wrap')) return;
+    var tbody = table.tBodies[0];
+    var rows = uxTableDataRows(table);
+    var isEmpty = rows.length === 0 && !!tbody.querySelector('td[colspan]');
+    if (!table.tHead || !table.tHead.rows.length) return;
+
+    var sig = rows.length + '|' + (rows[0] ? rows[0].textContent.length : 0) + '|'
+      + (rows.length ? rows[rows.length - 1].textContent.substring(0, 60) : '') + '|' + page;
+    var st = table._ux;
+    if (!st) {
+      st = table._ux = { page: 1, pageSize: uxPageSizeDefault(), sort: null, selected: new Set(), sig: '', hiddenCols: [] };
+    }
+    if (st.sig !== sig) {
+      st.sig = sig;
+      st.page = 1;
+      st.selected = new Set();
+    }
+    if (isEmpty) {
+      if (st.barEl) { st.barEl.style.display = 'none'; if (st.pagerEl) st.pagerEl.style.display = 'none'; if (st.batchBar) st.batchBar.style.display = 'none'; }
+      return;
+    }
+    if (st.barEl) st.barEl.style.display = '';
+
+    var wrap = table.closest('.tbl-wrap');
+    var host = wrap ? wrap.parentNode : table.parentNode;
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.className = 'tbl-wrap';
+      table.parentNode.insertBefore(wrap, table);
+      wrap.appendChild(table);
+    }
+    if (!st.barEl) {
+      var bar = document.createElement('div');
+      bar.className = 'ux-table-bar';
+      bar.innerHTML = '<span class="ux-table-count"></span><span class="spacer"></span>'
+        + '<button type="button" class="ux-table-tool" data-ux="cols">列设置</button>'
+        + '<button type="button" class="ux-table-tool" data-ux="csv">导出 CSV</button>';
+      host.insertBefore(bar, wrap);
+      st.barEl = bar;
+      st.countEl = bar.querySelector('.ux-table-count');
+
+      var batch = document.createElement('div');
+      batch.className = 'ux-batch-bar';
+      batch.innerHTML = '<span class="ux-batch-info">已选 0 项</span><span class="spacer"></span>'
+        + '<button type="button" class="ux-table-tool" data-ux="export-sel">导出所选 CSV</button>'
+        + '<button type="button" class="ux-table-tool" data-ux="clear-sel">取消选择</button>';
+      host.insertBefore(batch, wrap);
+      st.batchBar = batch;
+      st.batchInfo = batch.querySelector('.ux-batch-info');
+
+      var pager = document.createElement('div');
+      pager.className = 'ux-pager';
+      pager.innerHTML = '<span class="ux-pager-info"></span>'
+        + '<button type="button" data-ux="prev">上一页</button>'
+        + '<button type="button" data-ux="next">下一页</button>'
+        + '<label>每页 <select data-ux="size"><option value="20">20</option><option value="50">50</option><option value="100">100</option><option value="500">500</option></select> 条</label>';
+      host.insertBefore(pager, wrap.nextSibling);
+      st.pagerEl = pager;
+      st.pagerInfo = pager.querySelector('.ux-pager-info');
+      st.prevBtn = pager.querySelector('[data-ux="prev"]');
+      st.nextBtn = pager.querySelector('[data-ux="next"]');
+      var sel = pager.querySelector('[data-ux="size"]');
+      sel.value = String(st.pageSize);
+      if (sel.value !== String(st.pageSize)) sel.value = '20';
+      st.sizeSel = sel;
+
+      bar.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-ux]');
+        if (!btn) return;
+        var act = btn.getAttribute('data-ux');
+        if (act === 'csv') uxExportTable(table, false);
+        if (act === 'cols') uxToggleColPanel(table, host, wrap);
+      });
+      batch.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-ux]');
+        if (!btn) return;
+        var act = btn.getAttribute('data-ux');
+        if (act === 'export-sel') uxExportTable(table, true);
+        if (act === 'clear-sel') {
+          st.selected.forEach(function (tr) { var cb = tr.querySelector('input[type="checkbox"]'); if (cb) cb.checked = false; tr.classList.remove('ux-row-selected'); });
+          st.selected = new Set();
+          var all = table.tHead.querySelector('input[data-ux="all"]');
+          if (all) all.checked = false;
+          uxApplyTable(table);
+        }
+      });
+      st.prevBtn.addEventListener('click', function () { st.page--; uxApplyTable(table); });
+      st.nextBtn.addEventListener('click', function () { st.page++; uxApplyTable(table); });
+      st.sizeSel.addEventListener('change', function () {
+        st.pageSize = Number(st.sizeSel.value) || 20;
+        st.page = 1;
+        window.UX_PREFS.tablePageSize = st.pageSize;
+        try { localStorage.setItem('chiyu_ui_prefs', JSON.stringify(window.UX_PREFS)); } catch (err) { /* ignore */ }
+        uxApplyTable(table);
+      });
+    }
+
+    var headRow = table.tHead.rows[0];
+    if (!headRow.querySelector('th.ux-check-col')) {
+      var th0 = document.createElement('th');
+      th0.className = 'ux-check-col';
+      th0.innerHTML = '<input type="checkbox" data-ux="all" aria-label="全选本页">';
+      headRow.insertBefore(th0, headRow.firstChild);
+    }
+    var allCb = headRow.querySelector('input[data-ux="all"]');
+    var ths = Array.prototype.slice.call(headRow.cells);
+    ths.forEach(function (th, ci) {
+      if (th.classList.contains('ux-check-col')) return;
+      var label = th.textContent.replace(/[▲▼⇅]/g, '').trim();
+      if (!label || label === '操作') return;
+      if (!th.classList.contains('ux-sortable')) {
+        th.classList.add('ux-sortable');
+        th.setAttribute('title', '点击按此列排序');
+        var arrow = document.createElement('span');
+        arrow.className = 'ux-sort-arrow';
+        arrow.textContent = '⇅';
+        th.appendChild(arrow);
+        th.addEventListener('click', function (e) {
+          if (e.target.closest('button, a, input')) return;
+          uxSortTable(table, Array.prototype.indexOf.call(table.tHead.rows[0].cells, th));
+        });
+      }
+      try {
+        var hidden = (window.UX_PREFS.tableCols || {})[page + ':' + idx + ':' + ci];
+        th.style.display = hidden ? 'none' : '';
+      } catch (e) { /* ignore */ }
+    });
+    if (allCb) {
+      allCb.onchange = function () {
+        var visible = rows.filter(function (tr) { return tr.style.display !== 'none'; });
+        visible.forEach(function (tr) {
+          var cb = tr.querySelector('input[type="checkbox"]');
+          if (!cb) return;
+          cb.checked = allCb.checked;
+          if (allCb.checked) st.selected.add(tr); else st.selected.delete(tr);
+          tr.classList.toggle('ux-row-selected', cb.checked);
+        });
+        uxApplyTable(table);
+      };
+    }
+
+    rows.forEach(function (tr) {
+      if (!tr.querySelector('td.ux-check-col')) {
+        var td = document.createElement('td');
+        td.className = 'ux-check-col';
+        td.innerHTML = '<input type="checkbox" aria-label="选择该行">';
+        tr.insertBefore(td, tr.firstChild);
+      }
+      var cb = tr.querySelector('td.ux-check-col input');
+      if (cb) {
+        cb.onchange = function () {
+          if (cb.checked) st.selected.add(tr); else st.selected.delete(tr);
+          tr.classList.toggle('ux-row-selected', cb.checked);
+          uxApplyTable(table);
+        };
+      }
+      var cells = tr.cells;
+      ths.forEach(function (th, ci) {
+        if (cells[ci]) {
+          var hide = th.style.display === 'none';
+          cells[ci].style.display = hide ? 'none' : '';
+        }
+      });
+    });
+
+    if (st.sort) {
+      uxSortTable(table, st.sort.col, st.sort.dir);
+    }
+    uxApplyTable(table);
+  }
+
+  function uxToggleColPanel(table, host, wrap) {
+    var st = table._ux;
+    if (!st) return;
+    var existing = host.querySelector('.ux-col-panel');
+    if (existing) { existing.remove(); return; }
+    var ths = Array.prototype.slice.call(table.tHead.rows[0].cells);
+    var panel = document.createElement('div');
+    panel.className = 'ux-col-panel';
+    panel.innerHTML = '<span style="color:var(--text-sub)">显示列：</span>' + ths.map(function (th, ci) {
+      if (th.classList.contains('ux-check-col')) return '';
+      var label = th.textContent.replace(/[▲▼⇅]/g, '').trim() || ('列' + ci);
+      return '<label><input type="checkbox" data-ci="' + ci + '"' + (th.style.display === 'none' ? '' : ' checked') + '>' + esc(label) + '</label>';
+    }).join('');
+    host.insertBefore(panel, wrap);
+    panel.addEventListener('change', function (e) {
+      var cb = e.target.closest('input[data-ci]');
+      if (!cb) return;
+      var ci = cb.getAttribute('data-ci');
+      var show = cb.checked;
+      var cellsTh = table.tHead.rows[0].cells[ci];
+      if (cellsTh) cellsTh.style.display = show ? '' : 'none';
+      Array.prototype.forEach.call(table.tBodies[0].rows, function (tr) {
+        var c = tr.cells[ci];
+        if (c) c.style.display = show ? '' : 'none';
+      });
+      var map = window.UX_PREFS.tableCols || {};
+      var key = state.currentPage + ':' + Array.prototype.indexOf.call(host.querySelectorAll('table'), table) + ':' + ci;
+      if (show) delete map[key]; else map[key] = 1;
+      window.UX_PREFS.tableCols = map;
+      try { localStorage.setItem('chiyu_ui_prefs', JSON.stringify(window.UX_PREFS)); } catch (err) { /* ignore */ }
+    });
+  }
+
+  function uxEnhanceTables() {
+    var active = document.querySelector('.page.active');
+    if (!active) return;
+    var page = state.currentPage;
+    var tables = active.querySelectorAll('table.compact');
+    UX.enhancing = true;
+    try {
+      Array.prototype.forEach.call(tables, function (t, i) { uxEnhanceTable(t, page, i); });
+    } catch (e) { console.warn('uxEnhanceTables', e); }
+    UX.enhancing = false;
+  }
+
+  // ---------- 空态 CTA ----------
+  var UX_EMPTY_CTA = {
+    patients: [{ label: '新建档案', action: 'openPatientModal()', primary: true }],
+    workbench: [{ label: '登记到诊', action: 'openCheckIn()', primary: true }, { label: '去预约排班', action: "switchPage('schedule')" }],
+    triage: [{ label: '去登记到诊', action: "switchPage('workbench')" }],
+    message: [{ label: '新建发送', action: 'openSendMessageModal()', primary: true }],
+    consult: [{ label: '新建咨询', action: 'openConsultModal()', primary: true }],
+    schedule: [{ label: '新增预约', action: "openAppointmentModal('', '', todayStr())", primary: true }],
+    followups: [{ label: '新建回访', action: 'openFollowUpModal()', primary: true }],
+    inventory: [{ label: '新增耗材', action: 'openItemModal()', primary: true }, { label: '入库', action: "openStockModal('inbound')" }],
+    bills: [{ label: '手工开单', action: 'openBillModal()', primary: true }],
+    records: [{ label: '新建病历', action: 'openRecordModal()', primary: true }],
+    calls: [{ label: '刷新', action: 'loadCalls(true)' }],
+    kb: [{ label: '新增条目', action: 'openKbModal()', primary: true }],
+    template: [{ label: '新增价目', action: 'openChargeItemModal()', primary: true }],
+    feedback: [{ label: '提交使用反馈', action: "switchPage('feedback')" }]
+  };
+
+  function uxEnhanceEmptyStates(page) {
+    var active = document.getElementById('page-' + page);
+    if (!active) return;
+    var ctas = UX_EMPTY_CTA[page];
+    if (!ctas) return;
+    active.querySelectorAll('.empty').forEach(function (empty) {
+      if (empty.querySelector('.ux-empty-cta, button')) return;
+      if (empty.classList.contains('ux-empty-row')) return;
+      var div = document.createElement('div');
+      div.className = 'ux-empty-cta';
+      div.innerHTML = ctas.map(function (c, i) {
+        return '<button type="button" class="btn ' + (c.primary ? 'btn-primary' : 'btn-ghost') + '" data-ux-cta="' + i + '">' + esc(c.label) + '</button>';
+      }).join('');
+      div.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-ux-cta]');
+        if (!btn) return;
+        var c = ctas[Number(btn.getAttribute('data-ux-cta'))];
+        if (!c) return;
+        try { (new Function(c.action))(); } catch (err) { cFail(err); }
+      });
+      empty.appendChild(div);
+    });
+  }
+
+  // ---------- 输入即时搜索（防抖 350ms） ----------
+  function uxWireInstantSearch(root) {
+    if (!root) return;
+    root.querySelectorAll('input[onkeydown*="Enter"]').forEach(function (input) {
+      if (input.dataset.uxDebounce) return;
+      input.dataset.uxDebounce = '1';
+      input.setAttribute('autocomplete', 'off');
+      var timer = null;
+      input.addEventListener('input', function () {
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          try {
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+          } catch (e) { /* ignore */ }
+        }, 350);
+      });
+    });
+  }
+
+  function uxEnhancePage(page) {
+    try { uxWireInstantSearch(document.getElementById('page-' + page)); } catch (e) { /* ignore */ }
+    try { uxEnhanceTables(); } catch (e) { /* ignore */ }
+    try { uxEnhanceEmptyStates(page); } catch (e) { /* ignore */ }
+    try { uxAutoLabel(document.getElementById('page-' + page)); } catch (e) { /* ignore */ }
+  }
+
+  (function observeContent() {
+    if (!window.MutationObserver) return;
+    var timer = null;
+    var observer = new MutationObserver(function () {
+      if (UX.enhancing) return;
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        var active = document.querySelector('.page.active');
+        if (!active || !active.id) return;
+        uxEnhanceTables();
+        uxEnhanceEmptyStates(active.id.replace('page-', ''));
+        uxAutoLabel(active);
+        var modalBody = document.getElementById('modalBody');
+        if (modalBody && document.getElementById('modalMask').classList.contains('show')) uxAutoLabel(modalBody);
+      }, 80);
+    });
+    var content = document.querySelector('.content');
+    if (content) observer.observe(content, { childList: true, subtree: true });
+    var modal = document.getElementById('modalMask');
+    if (modal) observer.observe(modal, { childList: true, subtree: true });
+  })();
+
+  // ---------- 患者 360 与快捷动作 ----------
+  function uxFindPatient(id) {
+    if (!id) return null;
+    return (CLINIC.patients || []).filter(function (x) { return String(x.id) === String(id); })[0] || null;
+  }
+
+  window.uxWhenModalOpen = function (cb, tries) {
+    var n = tries || 0;
+    var mask = document.getElementById('modalMask');
+    if (mask && mask.classList.contains('show') && document.getElementById('modalBody').innerHTML) { cb(); return; }
+    if (n > 30) return;
+    setTimeout(function () { window.uxWhenModalOpen(cb, n + 1); }, 80);
+  };
+
+  window.patient360Action = async function (action, id) {
+    var p = uxFindPatient(id);
+    if (!p) {
+      try { p = await api('/api/v1/clinic/patients/' + id); } catch (e) { cFail(e); return; }
+    }
+    if (action === 'schedule') {
+      switchPage('schedule');
+      try { await openAppointmentModal('', '', todayStr()); } catch (e) { cFail(e); return; }
+      window.uxWhenModalOpen(function () {
+        var n = document.getElementById('apName');
+        var ph = document.getElementById('apPhone');
+        if (n) { n.value = p.name || ''; n.classList.add('ux-flash'); }
+        if (ph) { ph.value = p.phone || ''; }
+      });
+    } else if (action === 'bill') {
+      switchPage('bills');
+      try { await openBillModal(); } catch (e) { cFail(e); return; }
+      window.uxWhenModalOpen(function () {
+        var sel = document.getElementById('blPatient');
+        if (sel) {
+          sel.value = String(p.id);
+          sel.dispatchEvent(new Event('change'));
+          sel.classList.add('ux-flash');
+        }
+        if (window.resetBillCoupons) window.resetBillCoupons();
+        if (window.resetBillPoints) window.resetBillPoints();
+      });
+    } else if (action === 'followup') {
+      switchPage('followups');
+      try { await openFollowUpModal(); } catch (e) { cFail(e); return; }
+      window.uxWhenModalOpen(function () {
+        var sel = document.getElementById('fuPatient');
+        if (sel) { sel.value = String(p.id); sel.classList.add('ux-flash'); }
+      });
+    }
+  };
+
+  window.openPatient360 = async function (id) {
+    try {
+      var p = uxFindPatient(id);
+      if (!p) p = await api('/api/v1/clinic/patients/' + id);
+      if (!p) { cFail(new Error('未找到患者档案')); return; }
+      var results = await Promise.all([
+        has('clinic:bill:view') ? api('/api/v1/clinic/bills?patientId=' + id).catch(function () { return null; }) : Promise.resolve(null),
+        has('clinic:record:view') ? api('/api/v1/clinic/records?patientId=' + id).catch(function () { return null; }) : Promise.resolve(null),
+        has('ops:followup:view') ? api('/api/v1/ops/followups').catch(function () { return null; }) : Promise.resolve(null)
+      ]);
+      var bills = results[0] || [];
+      var records = results[1] || [];
+      var fuRaw = results[2];
+      var fuArr = Array.isArray(fuRaw) ? fuRaw : (fuRaw && fuRaw.items) || [];
+      var followups = fuArr.filter(function (f) { return f.patientName === p.name; });
+      var outstanding = bills.reduce(function (s, b) {
+        if (b.status === 'VOID') return s;
+        return s + Math.max(0, Number(b.receivable || 0) - (Number(b.paidAmount || 0) - Number(b.refundedAmount || 0)));
+      }, 0);
+      var recentRecords = records.slice(0, 5).map(function (r) {
+        return '<tr><td>' + esc(cdate(r.visitDate || r.createdAt)) + '</td><td>' + esc(r.doctorName || '—')
+          + '</td><td>' + esc(r.chiefComplaint || r.diagnosis || '—') + '</td><td>' + esc(r.status || '—') + '</td></tr>';
+      }).join('');
+      var recentBills = bills.slice(0, 5).map(function (b) {
+        return '<tr><td>' + esc(b.billNo) + '</td><td>' + esc(cdate(b.createdAt)) + '</td>'
+          + '<td class="num">' + money(b.receivable) + '</td><td>' + clinicStatusTag(b.status) + '</td></tr>';
+      }).join('');
+      var pendingFuArr = followups.filter(function (f) { return f.status === 'PENDING'; });
+      var pendingFu = pendingFuArr.slice(0, 5).map(function (f) {
+        return '<tr><td>' + esc(f.projectName || '—') + '</td><td>' + esc(f.dueDate) + '</td>'
+          + '<td>' + esc(labelOf(f.channel)) + '</td><td>' + opsTag(f.status) + '</td></tr>';
+      }).join('');
+      var html = '<div class="ux-p360-quick">'
+        + (has('ops:schedule:manage') ? '<button class="btn btn-primary btn-sm" onclick="closeModal();patient360Action(\'schedule\',\'' + p.id + '\')">去预约</button>' : '')
+        + (has('clinic:bill:manage') ? '<button class="btn btn-ghost btn-sm" onclick="closeModal();patient360Action(\'bill\',\'' + p.id + '\')">去开单</button>' : '')
+        + (has('ops:finance:manage') ? '<button class="btn btn-ghost btn-sm" onclick="uxOpenDeposit(\'' + p.id + '\')">预交充值</button>' : '')
+        + (has('ops:followup:manage') ? '<button class="btn btn-ghost btn-sm" onclick="closeModal();patient360Action(\'followup\',\'' + p.id + '\')">新建回访</button>' : '')
+        + (has('clinic:patient:manage') ? '<button class="btn btn-ghost btn-sm" onclick="closeModal();openPatientModal(\'' + p.id + '\')">编辑档案</button>' : '')
+        + '</div>'
+        + '<div class="field-hint"><b>' + esc(p.name) + '</b> · 病历号 ' + esc(p.chartNo || '—')
+        + ' · ' + esc(p.sex || '—') + ' / ' + esc(p.birthday || '—')
+        + ' · 手机 ' + esc(p.phoneMasked || '—') + '</div>'
+        + '<div class="field-hint">标签：' + esc(p.tags || '—') + '　来源：' + esc(p.source || '—')
+        + '　过敏史：' + esc(p.allergyHistory || '无') + '</div>'
+        + '<div class="ux-p360-grid">'
+        + '<div class="ux-p360-stat"><div class="k">有效账单 / 欠费</div><div class="v">'
+        + bills.filter(function (b) { return b.status !== 'VOID'; }).length + ' 笔 / ' + money(outstanding)
+        + (bills.some(function (b) { return b.status === 'VOID'; }) ? '（另有已作废单，未计入）' : '') + '</div></div>'
+        + '<div class="ux-p360-stat"><div class="k">病历数</div><div class="v">' + records.length + ' 份</div></div>'
+        + '<div class="ux-p360-stat"><div class="k">待回访</div><div class="v">' + pendingFuArr.length + ' 条</div></div>'
+        + '</div>'
+        + '<div class="ux-p360-section"><h4>最近病历</h4><div class="tbl-wrap"><table class="compact"><thead><tr><th>日期</th><th>医生</th><th>主诉/诊断</th><th>状态</th></tr></thead><tbody>'
+        + (recentRecords || '<tr><td colspan="4" class="empty">暂无病历</td></tr>') + '</tbody></table></div></div>'
+        + '<div class="ux-p360-section"><h4>最近账单</h4><div class="tbl-wrap"><table class="compact"><thead><tr><th>单号</th><th>开单时间</th><th class="num">应收</th><th>状态</th></tr></thead><tbody>'
+        + (recentBills || '<tr><td colspan="4" class="empty">暂无账单</td></tr>') + '</tbody></table></div></div>'
+        + '<div class="ux-p360-section"><h4>待回访</h4><div class="tbl-wrap"><table class="compact"><thead><tr><th>项目</th><th>应回访日</th><th>渠道</th><th>状态</th></tr></thead><tbody>'
+        + (pendingFu || '<tr><td colspan="4" class="empty">暂无待回访</td></tr>') + '</tbody></table></div></div>';
+      openModal('患者 360 · ' + p.name, html,
+        '<button class="btn btn-ghost" onclick="closeModal();openPatientModal(\'' + p.id + '\')">编辑档案</button>'
+        + '<button class="btn btn-primary" onclick="closeModal()">关闭</button>', 'wide');
+    } catch (e) { cFail(e); }
+  };
+
+  // ---------- 患者表单：必填实时校验 + 草稿 ----------
+  // R7-P1-3：草稿只保留不敏感的录入进度，按「账号 + 门店」隔离，退出登录即清除。
+  // 身份证、地址、过敏/用药/既往史、备注一律不落浏览器；手机号只留尾号用于提示，不回填。
+  var PATIENT_DRAFT_KEY_BASE = 'chiyu_patient_draft_v2';
+  var PATIENT_DRAFT_FIELDS = ['cpName', 'cpSex', 'cpBirthday', 'cpSource', 'cpGroup'];
+  var PATIENT_DRAFT_LEGACY_KEY = 'chiyu_patient_draft_v1';
+  function patientDraftKey() {
+    var u = state.me ? (state.me.user || state.me) : null;
+    var who = u ? (u.id || u.userId || u.username || 'anon') : 'anon';
+    return PATIENT_DRAFT_KEY_BASE + '_' + who + '_' + (TenantContextId() || '');
+  }
+  function TenantContextId() {
+    try { return String(state.tenantId || (state.me && state.me.tenantId) || ''); } catch (e) { return ''; }
+  }
+  window.uxPatientDraftClear = function () {
+    try {
+      localStorage.removeItem(patientDraftKey());
+      localStorage.removeItem(PATIENT_DRAFT_LEGACY_KEY);
+    } catch (e) { /* ignore */ }
+  };
+
+  window.uxPatientFormInit = function (p) {
+    var mask = document.getElementById('modalMask');
+    if (!mask) return;
+    function validate(showError) {
+      var err = '';
+      var name = cval('cpName').trim();
+      var phone = cval('cpPhone').trim();
+      var birthday = cval('cpBirthday').trim();
+      var idCard = cval('cpIdCard').trim();
+      var warn = [];
+      if (!name) warn.push('姓名');
+      if (!p && !phone) warn.push('手机号');
+      if (warn.length) err = '还需填写：' + warn.join('、');
+      if (!err && phone && !/^1[3-9]\d{9}$/.test(phone)) err = '手机号格式不正确，应为 11 位大陆手机号';
+      if (!err && birthday && birthday > todayStr()) err = '生日不能晚于今天';
+      if (!err && idCard && !/^([0-9]{15}|[0-9]{17}[0-9Xx])$/.test(idCard)) err = '证件号应为 15 位或 18 位身份证号（末位可为 X）';
+      modalError('mErr', err);
+      return !err;
+    }
+    var saveDraft = function () {
+      if (p) return;
+      var draft = { createdAt: Date.now(), values: {} };
+      PATIENT_DRAFT_FIELDS.forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) draft.values[id] = el.value;
+      });
+      // 手机号只记尾号，恢复时提示而不回填
+      var phoneEl = document.getElementById('cpPhone');
+      if (phoneEl && phoneEl.value) draft.phoneTail = phoneEl.value.slice(-4);
+      if (Object.keys(draft.values).every(function (k) { return !draft.values[k]; }) && !draft.phoneTail) return;
+      try {
+        localStorage.setItem(patientDraftKey(), JSON.stringify(draft));
+        localStorage.removeItem(PATIENT_DRAFT_LEGACY_KEY);
+      } catch (e) { /* ignore */ }
+    };
+    PATIENT_DRAFT_FIELDS.forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', function () { validate(false); saveDraft(); });
+      el.addEventListener('change', function () { validate(false); saveDraft(); });
+    });
+    if (!p) {
+      var draft = null;
+      try { draft = JSON.parse(localStorage.getItem(patientDraftKey()) || 'null'); } catch (e) { draft = null; }
+      var hint = document.getElementById('cpDraftHint');
+      if (draft && draft.values && hint && Date.now() - Number(draft.createdAt || 0) < 7 * 24 * 3600 * 1000) {
+        var hasValue = draft.phoneTail || Object.keys(draft.values).some(function (k) { return draft.values[k]; });
+        if (hasValue) {
+          hint.innerHTML = '<div class="ux-draft-hint"><span>检测到上次未保存的新建草稿（' + esc(new Date(draft.createdAt).toLocaleString('zh-CN', { hour12: false })) + '）'
+            + (draft.phoneTail ? '，手机号尾号 ' + esc(draft.phoneTail) : '') + '。</span>'
+            + '<button type="button" id="uxDraftRestore">恢复草稿</button><button type="button" id="uxDraftDiscard">丢弃</button>'
+            + '<div class="field-hint">为保护患者隐私，证件号、地址与病史不会被保存为草稿，需要重新填写。</div></div>';
+          document.getElementById('uxDraftRestore').onclick = function () {
+            PATIENT_DRAFT_FIELDS.forEach(function (id) {
+              var el = document.getElementById(id);
+              if (el && draft.values[id] !== undefined) el.value = draft.values[id];
+            });
+            hint.innerHTML = '';
+            validate(false);
+            banner('info', '已恢复上次未保存的草稿');
+          };
+          document.getElementById('uxDraftDiscard').onclick = function () {
+            window.uxPatientDraftClear();
+            hint.innerHTML = '';
+          };
+        }
+      }
+    }
+    validate(false);
+  };
+
+  // ---------- 撤销：删除类操作 8 秒内可撤销 ----------
+  function uxDeferAction(opts) {
+    var done = false;
+    var timer = setTimeout(function () {
+      if (done) return;
+      done = true;
+      Promise.resolve().then(function () { return opts.commit(); }).catch(function (e) {
+        cFail(e);
+        if (opts.onFail) opts.onFail();
+      });
+    }, opts.delay || 8000);
+    window.uxToast(opts.message + '（' + Math.round((opts.delay || 8000) / 1000) + ' 秒内可撤销）', {
+      duration: opts.delay || 8000,
+      actionLabel: '撤销',
+      onAction: function () {
+        done = true;
+        clearTimeout(timer);
+        if (opts.onUndo) opts.onUndo();
+        banner('info', opts.undoMessage || '已撤销该操作');
+      }
+    });
+  }
+
+  window.ptDelete = function (id) {
+    if (!confirm('将该档案移入回收站？（提交后 8 秒内仍可撤销）')) return;
+    var row = null;
+    document.querySelectorAll('#patientBody button').forEach(function (b) {
+      if (b.getAttribute('onclick') && b.getAttribute('onclick').indexOf('ptDelete(\'' + id + '\')') >= 0) row = b.closest('tr');
+    });
+    if (row) row.style.opacity = '.35';
+    uxDeferAction({
+      message: '已移入回收站',
+      undoMessage: '已撤销删除，档案仍在原处',
+      onUndo: function () { if (row) row.style.opacity = ''; },
+      onFail: function () { if (row) row.style.opacity = ''; loadPatients(true); },
+      commit: function () {
+        return api('/api/v1/clinic/patients/' + id, { method: 'DELETE' }).then(function () {
+          CLINIC.patients = [];
+          loadPatients(true);
+        });
+      }
+    });
+  };
+
+  window.deleteRule = function (id) {
+    if (!confirm('删除该回访规则？（8 秒内可撤销）')) return;
+    var row = null;
+    document.querySelectorAll('#followupRuleBody button').forEach(function (b) {
+      if (b.getAttribute('onclick') && b.getAttribute('onclick').indexOf('deleteRule(\'' + id + '\')') >= 0) row = b.closest('tr');
+    });
+    if (row) row.style.opacity = '.35';
+    uxDeferAction({
+      message: '规则已删除',
+      undoMessage: '已撤销删除，规则仍在',
+      onUndo: function () { if (row) row.style.opacity = ''; },
+      onFail: function () { if (row) row.style.opacity = ''; loadFollowups(true); },
+      commit: function () {
+        return api('/api/v1/ops/followups/rules/' + id, { method: 'DELETE' }).then(function () { loadFollowups(true); });
+      }
+    });
+  };
+
+  window.billVoid = function (id) {
+    if (!confirm('作废该账单？（8 秒内可撤销）')) return;
+    var row = null;
+    document.querySelectorAll('#billBody button').forEach(function (b) {
+      if (b.getAttribute('onclick') && b.getAttribute('onclick').indexOf('billVoid(\'' + id + '\')') >= 0) row = b.closest('tr');
+    });
+    if (row) row.style.opacity = '.35';
+    uxDeferAction({
+      message: '账单已作废',
+      undoMessage: '已撤销作废，账单保持原状态',
+      onUndo: function () { if (row) row.style.opacity = ''; },
+      onFail: function () { if (row) row.style.opacity = ''; loadBills(true); },
+      commit: function () {
+        return api('/api/v1/clinic/bills/' + id + '/void', { method: 'POST' }).then(function () { loadBills(true); });
+      }
+    });
+  };
+
+  window.cancelFollowUp = function (id) {
+    if (!confirm('取消该回访任务？（8 秒内可撤销）')) return;
+    var row = null;
+    document.querySelectorAll('#followupBody button').forEach(function (b) {
+      if (b.getAttribute('onclick') && b.getAttribute('onclick').indexOf('cancelFollowUp(\'' + id + '\')') >= 0) row = b.closest('tr');
+    });
+    if (row) row.style.opacity = '.35';
+    uxDeferAction({
+      message: '回访任务已取消',
+      undoMessage: '已撤销取消，任务仍在待办中',
+      onUndo: function () { if (row) row.style.opacity = ''; },
+      onFail: function () { if (row) row.style.opacity = ''; loadFollowups(true); },
+      commit: function () {
+        return api('/api/v1/ops/followups/' + id + '/cancel?reason=' + encodeURIComponent('前台取消'), { method: 'POST' })
+          .then(function () { loadFollowups(true); });
+      }
+    });
+  };
+
+  // ---------- 对账报表导出 ----------
+  window.uxExportFinance = function () {
+    var d = state.financeData;
+    if (!d) { cFail(new Error('请先等待对账报表加载完成')); return; }
+    var lines = [['导出时间', new Date().toLocaleString('zh-CN', { hour12: false })],
+      ['统计区间', d.from + ' 至 ' + d.to],
+      ['数据口径', '净收入 = 收款 − 退款；欠费 = 应收 − 净已收；本月 KPI 与门店概览/AI 助理同源（门店：' + currentTenantName() + '）'],
+      [], ['一、区间指标']];
+    var cur = d.metrics && d.metrics.current;
+    if (cur) {
+      lines.push(['指标', '本月值', '上月值', '去年同月']);
+      lines.push(['就诊人数', cur.visitPatients, d.metrics.previousMonth && d.metrics.previousMonth.visitPatients, d.metrics.lastYearSameMonth && d.metrics.lastYearSameMonth.visitPatients]);
+      lines.push(['复诊率(%)', cur.revisitRate, d.metrics.previousMonth && d.metrics.previousMonth.revisitRate, d.metrics.lastYearSameMonth && d.metrics.lastYearSameMonth.revisitRate]);
+      lines.push(['预约数', cur.appointmentCount, d.metrics.previousMonth && d.metrics.previousMonth.appointmentCount, d.metrics.lastYearSameMonth && d.metrics.lastYearSameMonth.appointmentCount]);
+      lines.push(['账单数', cur.billCount, d.metrics.previousMonth && d.metrics.previousMonth.billCount, d.metrics.lastYearSameMonth && d.metrics.lastYearSameMonth.billCount]);
+      if (cur.money) {
+        lines.push(['实收', cur.money.received, d.metrics.previousMonth && d.metrics.previousMonth.money && d.metrics.previousMonth.money.received, d.metrics.lastYearSameMonth && d.metrics.lastYearSameMonth.money && d.metrics.lastYearSameMonth.money.received]);
+        lines.push(['客单价', cur.money.avgTicket, d.metrics.previousMonth && d.metrics.previousMonth.money && d.metrics.previousMonth.money.avgTicket, d.metrics.lastYearSameMonth && d.metrics.lastYearSameMonth.money && d.metrics.lastYearSameMonth.money.avgTicket]);
+        lines.push(['欠费', cur.money.outstanding, d.metrics.previousMonth && d.metrics.previousMonth.money && d.metrics.previousMonth.money.outstanding, d.metrics.lastYearSameMonth && d.metrics.lastYearSameMonth.money && d.metrics.lastYearSameMonth.money.outstanding]);
+      }
+    } else {
+      lines.push(['今日净收', d.daily.net], ['今日收款', d.daily.income], ['今日退款', d.daily.refund], ['客单价', d.ov.avgTicket], ['复诊率(%)', d.ov.revisitRate], ['账单数', d.ov.billCount]);
+    }
+    lines.push([], ['二、医生业绩']);
+    lines.push(['医生', '金额']);
+    Object.keys(d.ov.doctorPerformance || {}).forEach(function (k) { lines.push([k, d.ov.doctorPerformance[k]]); });
+    lines.push([], ['三、项目结构']);
+    lines.push(['项目', '金额']);
+    Object.keys(d.ov.itemMix || {}).forEach(function (k) { lines.push([k, d.ov.itemMix[k]]); });
+    lines.push([], ['四、欠费清单']);
+    lines.push(['单号', '患者', '应收', '已收', '欠费']);
+    (d.out.rows || []).forEach(function (r) { lines.push([r.billNo, r.patientName || '', r.receivable, r.paid, r.outstanding]); });
+    window.uxDownloadCsv('对账报表_' + d.from + '_' + d.to + '.csv', lines);
+  };
 
   window.addEventListener('DOMContentLoaded', boot);
 })();

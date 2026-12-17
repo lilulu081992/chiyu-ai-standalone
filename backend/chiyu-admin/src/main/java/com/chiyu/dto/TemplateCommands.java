@@ -9,14 +9,20 @@ public final class TemplateCommands {
     private TemplateCommands() {
     }
 
-    /** 医保价目新建/编辑。 */
+    /**
+     * 医保价目新建/编辑。
+     * <p>
+     * v42 起支持技耗拆分：{@code techFee + materialFee} 应等于门诊价，两个都为 0 表示
+     * 不分拆（开单时全额计入技术费）。拆分与门诊价不一致会在开处置单时被拒绝。
+     */
     public record ChargeItemCommand(String code, String name, String category, String techFlag,
                                     String feeGroup, String medicalInsurance, String billingUnit,
                                     BigDecimal outpatientPrice, BigDecimal insurancePrice1,
                                     BigDecimal insurancePrice2, BigDecimal insurancePrice3,
                                     BigDecimal limitPrice, String pricingMethod, String calcMethod,
                                     String pricingNote, String serviceContent, String chargeItemType,
-                                    String chargeLevel, String approvalFlag, Boolean enabled) {
+                                    String chargeLevel, String approvalFlag, Boolean enabled,
+                                    BigDecimal techFee, BigDecimal materialFee, String itemKind) {
     }
 
     /** 组合明细行。 */

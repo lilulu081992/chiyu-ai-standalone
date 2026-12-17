@@ -36,8 +36,22 @@ public final class AssistantCommands {
         }
     }
 
-    /** 解析后的意图：只有枚举标签，没有任何数据访问能力 */
-    public record Intent(String metric, Integer year, String chart, String valueMode, Integer days) {
+    /**
+     * 解析后的意图：只有枚举标签与原文限定词，没有任何数据访问能力。
+     * <p>
+     * period / doctorKeyword / storeKeyword 仅用于告诉调用方"用户问句里带了什么限定"，
+     * 指标方法本身仍只按服务端推导的 year 与 QueryScope 取数，不能信任这些词去查别店/别人的数据。
+     */
+    public record Intent(String metric, Integer year, String chart, String valueMode, Integer days,
+                         String period, String doctorKeyword, String storeKeyword) {
+        public Intent(String metric, Integer year, String chart, String valueMode, Integer days) {
+            this(metric, year, chart, valueMode, days, null, null, null);
+        }
+
+        /** 保留原有 5 参构造，同时把新解析出的限定词带上 */
+        public Intent withQualifiers(String period, String doctorKeyword, String storeKeyword) {
+            return new Intent(metric, year, chart, valueMode, days, period, doctorKeyword, storeKeyword);
+        }
     }
 
     // ---- v24：大模型分类结果 ----

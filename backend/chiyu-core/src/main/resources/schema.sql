@@ -466,6 +466,9 @@ CREATE TABLE IF NOT EXISTS clinic_patient (
     referrer         VARCHAR(64),
     tags             VARCHAR(255),
     patient_group    VARCHAR(64),
+    member_level     VARCHAR(32),
+    member_since     DATETIME,
+    total_spent      DECIMAL(12,2) NOT NULL DEFAULT 0,
     remark           VARCHAR(500),
     merged_into      BIGINT       DEFAULT NULL,
     deleted          TINYINT      NOT NULL DEFAULT 0,
@@ -500,6 +503,11 @@ CREATE TABLE IF NOT EXISTS clinic_visit (
     doctor_id         BIGINT      DEFAULT NULL,
     doctor_name       VARCHAR(64),
     room              VARCHAR(32),
+    queue_no          INT         DEFAULT NULL,
+    priority          VARCHAR(16) NOT NULL DEFAULT 'NORMAL',
+    called_at         DATETIME,
+    called_by         VARCHAR(64),
+    skip_count        INT         NOT NULL DEFAULT 0,
     status            VARCHAR(20) NOT NULL DEFAULT 'WAITING',
     check_in_at       DATETIME,
     start_at          DATETIME,
@@ -508,7 +516,8 @@ CREATE TABLE IF NOT EXISTS clinic_visit (
     created_by        VARCHAR(64),
     created_at        DATETIME,
     updated_at        DATETIME,
-    PRIMARY KEY (id)
+    PRIMARY KEY (id),
+    CONSTRAINT uk_cv_queue UNIQUE (tenant_id, visit_date, queue_no)
 );
 CREATE INDEX IF NOT EXISTS idx_cv_tenant_date ON clinic_visit (tenant_id, visit_date);
 
@@ -603,6 +612,7 @@ CREATE TABLE IF NOT EXISTS bill (
     bill_no           VARCHAR(32)   NOT NULL,
     clinic_patient_id BIGINT        NOT NULL,
     record_id         BIGINT        DEFAULT NULL,
+    order_id          BIGINT        DEFAULT NULL,
     total_amount      DECIMAL(10,2) NOT NULL DEFAULT 0,
     discount_amount   DECIMAL(10,2) NOT NULL DEFAULT 0,
     coupon_discount   DECIMAL(10,2) NOT NULL DEFAULT 0,
@@ -621,6 +631,7 @@ CREATE TABLE IF NOT EXISTS bill (
     CONSTRAINT uk_bill_no UNIQUE (tenant_id, bill_no)
 );
 CREATE INDEX IF NOT EXISTS idx_bill_tenant_status ON bill (tenant_id, status);
+CREATE INDEX IF NOT EXISTS idx_bill_order ON bill (tenant_id, order_id);
 
 CREATE TABLE IF NOT EXISTS bill_item (
     id              BIGINT        NOT NULL,
@@ -637,6 +648,9 @@ CREATE TABLE IF NOT EXISTS bill_item (
     quantity    DECIMAL(10,2) NOT NULL DEFAULT 1,
     unit_price  DECIMAL(10,2) NOT NULL DEFAULT 0,
     amount      DECIMAL(10,2) NOT NULL DEFAULT 0,
+    item_kind   VARCHAR(16)   DEFAULT NULL,
+    tech_fee    DECIMAL(10,2) NOT NULL DEFAULT 0,
+    material_fee DECIMAL(10,2) NOT NULL DEFAULT 0,
     source      VARCHAR(20)   NOT NULL DEFAULT 'MANUAL',
     created_at  DATETIME,
     PRIMARY KEY (id)
@@ -1096,9 +1110,11 @@ CREATE TABLE IF NOT EXISTS consent_document (
     content           TEXT         NOT NULL,
     signer            VARCHAR(64)  NOT NULL,
     sign_method       VARCHAR(16)  NOT NULL,
+    signature_url     VARCHAR(500),
     signed_at         DATETIME     NOT NULL,
     status            VARCHAR(16)  NOT NULL DEFAULT 'SIGNED',
     void_reason       VARCHAR(200),
+    void_at           DATETIME,
     remark            VARCHAR(255),
     created_by        VARCHAR(64),
     created_at        DATETIME,
@@ -1598,6 +1614,9 @@ CREATE TABLE IF NOT EXISTS charge_item (
     medical_insurance VARCHAR(16),
     billing_unit      VARCHAR(16),
     outpatient_price  DECIMAL(12,2) NOT NULL DEFAULT 0,
+    item_kind         VARCHAR(16),
+    tech_fee          DECIMAL(12,2) NOT NULL DEFAULT 0,
+    material_fee      DECIMAL(12,2) NOT NULL DEFAULT 0,
     insurance_price_1 DECIMAL(12,2) NOT NULL DEFAULT 0,
     insurance_price_2 DECIMAL(12,2) NOT NULL DEFAULT 0,
     insurance_price_3 DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -1736,3 +1755,176 @@ CREATE TABLE IF NOT EXISTS appointment_notice (
     CONSTRAINT uk_appointment_notice UNIQUE (appointment_id, notice_type)
 );
 CREATE INDEX IF NOT EXISTS idx_appointment_notice_date ON appointment_notice (tenant_id, notice_date);
+
+-- ==================== v42：处置单 / 处置记录（技耗分离） ====================
+CREATE TABLE IF NOT EXISTS treatment_order (
+    id                BIGINT        NOT NULL,
+    tenant_id         BIGINT        NOT NULL,
+    clinic_patient_id BIGINT        NOT NULL,
+    visit_id          BIGINT        DEFAULT NULL,
+    order_no          VARCHAR(32)   NOT NULL,
+    title             VARCHAR(128),
+    doctor_id         BIGINT        DEFAULT NULL,
+    doctor_name       VARCHAR(64),
+    status            VARCHAR(20)   NOT NULL DEFAULT 'DRAFT',
+    total_amount      DECIMAL(12,2) NOT NULL DEFAULT 0,
+    tech_amount       DECIMAL(12,2) NOT NULL DEFAULT 0,
+    material_amount   DECIMAL(12,2) NOT NULL DEFAULT 0,
+    discount_amount   DECIMAL(12,2) NOT NULL DEFAULT 0,
+    receivable        DECIMAL(12,2) NOT NULL DEFAULT 0,
+    bill_id           BIGINT        DEFAULT NULL,
+    source            VARCHAR(20)   NOT NULL DEFAULT 'MANUAL',
+    remark            VARCHAR(500),
+    created_by        VARCHAR(64),
+    created_at        DATETIME,
+    updated_at        DATETIME,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_to_no UNIQUE (tenant_id, order_no)
+);
+CREATE INDEX IF NOT EXISTS idx_to_tenant_patient ON treatment_order (tenant_id, clinic_patient_id, status);
+CREATE INDEX IF NOT EXISTS idx_to_bill ON treatment_order (tenant_id, bill_id);
+CREATE INDEX IF NOT EXISTS idx_to_created ON treatment_order (tenant_id, created_at);
+
+CREATE TABLE IF NOT EXISTS treatment_record (
+    id              BIGINT        NOT NULL,
+    tenant_id       BIGINT        NOT NULL,
+    order_id        BIGINT        NOT NULL,
+    seq             INT           NOT NULL,
+    tooth_code      VARCHAR(4),
+    charge_item_id  BIGINT        DEFAULT NULL,
+    item_code       VARCHAR(32),
+    item_name       VARCHAR(128)  NOT NULL,
+    item_kind       VARCHAR(16)   NOT NULL DEFAULT 'SERVICE',
+    category        VARCHAR(64),
+    billing_unit    VARCHAR(16),
+    insurance_type  VARCHAR(16),
+    standard_price  DECIMAL(12,2) NOT NULL DEFAULT 0,
+    quantity        DECIMAL(10,2) NOT NULL DEFAULT 1,
+    unit_price      DECIMAL(12,2) NOT NULL DEFAULT 0,
+    tech_fee        DECIMAL(12,2) NOT NULL DEFAULT 0,
+    material_fee    DECIMAL(12,2) NOT NULL DEFAULT 0,
+    amount          DECIMAL(12,2) NOT NULL DEFAULT 0,
+    executor_id     BIGINT        DEFAULT NULL,
+    executor_name   VARCHAR(64),
+    executed_at     DATETIME,
+    remark          VARCHAR(255),
+    created_at      DATETIME,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_tr_order_seq UNIQUE (order_id, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_tr_order ON treatment_record (order_id);
+CREATE INDEX IF NOT EXISTS idx_tr_tooth ON treatment_record (tenant_id, tooth_code);
+CREATE INDEX IF NOT EXISTS idx_tr_charge ON treatment_record (tenant_id, charge_item_id);
+
+-- ==================== v44：会员等级规则 ====================
+CREATE TABLE IF NOT EXISTS membership_rule (
+    id               BIGINT        NOT NULL,
+    tenant_id        BIGINT        NOT NULL,
+    level_code       VARCHAR(32)   NOT NULL,
+    level_name       VARCHAR(64)   NOT NULL,
+    threshold_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    discount_rate    DECIMAL(5,4)  NOT NULL DEFAULT 1.0000,
+    points_rate      DECIMAL(5,2)  NOT NULL DEFAULT 1.00,
+    status           TINYINT       NOT NULL DEFAULT 1,
+    sort_no          INT           NOT NULL DEFAULT 0,
+    remark           VARCHAR(255),
+    created_at       DATETIME,
+    updated_at       DATETIME,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_mr_code UNIQUE (tenant_id, level_code)
+);
+CREATE INDEX IF NOT EXISTS idx_mr_threshold ON membership_rule (tenant_id, threshold_amount);
+
+-- ==================== v46：影像 AI 推理与纠错闭环 ====================
+CREATE TABLE IF NOT EXISTS imaging_model (
+    id            BIGINT       NOT NULL,
+    tenant_id     BIGINT       NOT NULL,
+    model_code    VARCHAR(64)  NOT NULL,
+    model_name    VARCHAR(128) NOT NULL,
+    version       VARCHAR(32)  NOT NULL,
+    modality      VARCHAR(32)  NOT NULL DEFAULT 'PANORAMIC',
+    endpoint_path VARCHAR(255),
+    config_json   TEXT,
+    status        TINYINT      NOT NULL DEFAULT 1,
+    remark        VARCHAR(255),
+    created_at    DATETIME,
+    updated_at    DATETIME,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_im_code UNIQUE (tenant_id, model_code, version)
+);
+CREATE INDEX IF NOT EXISTS idx_im_modality ON imaging_model (tenant_id, modality, status);
+
+CREATE TABLE IF NOT EXISTS imaging_ai_inference (
+    id            BIGINT       NOT NULL,
+    tenant_id     BIGINT       NOT NULL,
+    study_id      BIGINT       NOT NULL,
+    model_id      BIGINT,
+    model_code    VARCHAR(64),
+    model_version VARCHAR(32),
+    status        VARCHAR(16)  NOT NULL DEFAULT 'PENDING',
+    findings_json TEXT,
+    confidence    DECIMAL(5,4),
+    latency_ms    INT,
+    error_code    VARCHAR(64),
+    error_message VARCHAR(255),
+    operator      VARCHAR(64),
+    created_at    DATETIME,
+    finished_at   DATETIME,
+    PRIMARY KEY (id)
+);
+CREATE INDEX IF NOT EXISTS idx_iai_study ON imaging_ai_inference (tenant_id, study_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_iai_status ON imaging_ai_inference (tenant_id, status);
+
+CREATE TABLE IF NOT EXISTS imaging_correction (
+    id           BIGINT       NOT NULL,
+    tenant_id    BIGINT       NOT NULL,
+    inference_id BIGINT       NOT NULL,
+    study_id     BIGINT       NOT NULL,
+    before_json  TEXT,
+    after_json   TEXT         NOT NULL,
+    reason       VARCHAR(255),
+    operator     VARCHAR(64),
+    created_at   DATETIME,
+    PRIMARY KEY (id)
+);
+CREATE INDEX IF NOT EXISTS idx_ic_inference ON imaging_correction (tenant_id, inference_id, created_at);
+
+CREATE TABLE IF NOT EXISTS imaging_train_sample (
+    id            BIGINT       NOT NULL,
+    tenant_id     BIGINT       NOT NULL,
+    study_id      BIGINT       NOT NULL,
+    inference_id  BIGINT       NOT NULL,
+    correction_id BIGINT,
+    snapshot_json TEXT         NOT NULL,
+    note          VARCHAR(255),
+    exported_by   VARCHAR(64),
+    exported_at   DATETIME,
+    PRIMARY KEY (id)
+);
+CREATE INDEX IF NOT EXISTS idx_its_study ON imaging_train_sample (tenant_id, study_id);
+CREATE INDEX IF NOT EXISTS idx_its_inference ON imaging_train_sample (tenant_id, inference_id);
+
+
+-- v50 账号级界面偏好（教程进度 / 常用收藏 / 最近访问等，换设备同步）
+CREATE TABLE IF NOT EXISTS ui_pref (
+    user_id    BIGINT       NOT NULL,
+    prefs_json VARCHAR(65535) NOT NULL,
+    updated_at TIMESTAMP    DEFAULT NULL,
+    PRIMARY KEY (user_id)
+);
+
+-- v51 R6-P0-3 日报推送历史归档（预览可编辑、推送留档可查历史版本）
+CREATE TABLE IF NOT EXISTS daily_report_archive (
+    id           BIGINT        NOT NULL,
+    tenant_id    BIGINT        NOT NULL,
+    report_date  DATE          NOT NULL,
+    built_text   VARCHAR(65535),
+    final_text   VARCHAR(65535),
+    edited       INT           DEFAULT 0,
+    push_status  VARCHAR(32),
+    push_detail  VARCHAR(255),
+    pushed_at    TIMESTAMP     DEFAULT NULL,
+    created_at   TIMESTAMP     DEFAULT NULL,
+    PRIMARY KEY (id)
+);
+CREATE INDEX IF NOT EXISTS idx_dra_tenant_date ON daily_report_archive (tenant_id, report_date);

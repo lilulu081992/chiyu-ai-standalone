@@ -47,6 +47,15 @@ public class BillItem {
 
     private BigDecimal amount;
 
+    /** SERVICE / TECH / MATERIAL；v42 之前的明细为空 */
+    private String itemKind;
+
+    /** 本行技术费，v42 之前的历史行为 0 */
+    private BigDecimal techFee;
+
+    /** 本行材料费，v42 之前的历史行为 0 */
+    private BigDecimal materialFee;
+
     private String source;
 
     private LocalDateTime createdAt;

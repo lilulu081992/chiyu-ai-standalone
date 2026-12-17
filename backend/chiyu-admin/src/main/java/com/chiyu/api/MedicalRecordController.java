@@ -21,6 +21,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 
@@ -56,8 +58,17 @@ public class MedicalRecordController {
     public R<List<MedicalRecord>> list(@RequestParam(required = false) Long patientId,
                                        @RequestParam(required = false) String status,
                                        @RequestParam(required = false) String tooth,
-                                       @RequestParam(required = false) String keyword) {
-        return R.ok(service.list(patientId, status, tooth, keyword));
+                                       @RequestParam(required = false) String keyword,
+                                       @RequestParam(required = false) String date) {
+        LocalDate visitDate = null;
+        if (date != null && !date.isBlank()) {
+            try {
+                visitDate = LocalDate.parse(date.trim());
+            } catch (DateTimeParseException e) {
+                throw new IllegalArgumentException("就诊日期格式不正确，应为 yyyy-MM-dd");
+            }
+        }
+        return R.ok(service.list(patientId, status, tooth, keyword, visitDate));
     }
 
     /** 书写病历的常用语候选；字面量路径优先于 /{id}，不会被当成病历 ID 解析。 */

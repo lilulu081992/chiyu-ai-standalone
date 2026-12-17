@@ -21,6 +21,13 @@ public interface DoctorMapper extends BaseMapper<Doctor> {
     Doctor selectByIdAnyTenant(@Param("id") Long id);
 
     /**
+     * 行锁医生：把「同一医生同一时段」的预约创建串行化，堵住 TOCTOU 竞态。
+     * 租户条件由 MyBatis-Plus 租户插件自动追加；必须在事务内调用才有意义。
+     */
+    @Select("SELECT * FROM doctor WHERE id = #{id} FOR UPDATE")
+    Doctor selectForUpdate(@Param("id") Long id);
+
+    /**
      * 跨门店批量查医生：用于日历视图，一次拿多家门店的在职医生。
      * 同样需要调用方确认 tenantIds 都在当前用户的授权范围内。
      */

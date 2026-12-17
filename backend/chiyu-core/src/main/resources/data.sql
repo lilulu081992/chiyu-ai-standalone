@@ -650,3 +650,52 @@ INSERT INTO sys_role_permission (id, role_code, perm_code) VALUES
 (9414, 'STAFF',          'ops:schedule:chair'),
 (9415, 'STAFF',          'ops:schedule:template'),
 (9416, 'STAFF',          'clinic:oralexam:perio');
+
+-- ==================== v42 处置单 / 技耗分离 ====================
+-- 处置单是侧边栏「诊疗」组里的独立页面，所以 view 用 MENU（带 path）驱动导航；
+-- 维护动作是 ACTION，避免多出第二个空菜单入口。
+INSERT INTO sys_permission (id, code, name, type, parent_code, path, icon, sort, status) VALUES
+(9488, 'clinic:treatment:view',   '处置单',            'MENU',   NULL, 'treatments', 'clipboard', 93, 1),
+(9489, 'clinic:treatment:manage', '处置单（开单/收费）', 'ACTION', NULL, NULL, NULL, 234, 1);
+
+INSERT INTO sys_role_permission (id, role_code, perm_code) VALUES
+(9417, 'PLATFORM_ADMIN', 'clinic:treatment:view'),
+(9418, 'PLATFORM_ADMIN', 'clinic:treatment:manage'),
+(9419, 'TENANT_ADMIN',   'clinic:treatment:view'),
+(9420, 'TENANT_ADMIN',   'clinic:treatment:manage'),
+(9421, 'STAFF',          'clinic:treatment:view'),
+(9422, 'STAFF',          'clinic:treatment:manage');
+
+-- ==================== v43 分诊叫号 ====================
+-- 分诊叫号是「诊疗」组里的独立页面（MENU 驱动导航），操作为 ACTION。
+INSERT INTO sys_permission (id, code, name, type, parent_code, path, icon, sort, status) VALUES
+(9490, 'clinic:triage:view',   '分诊叫号',       'MENU',   NULL, 'triage', 'bell', 82, 1),
+(9491, 'clinic:triage:manage', '叫号与接诊操作', 'ACTION', NULL, NULL, NULL, 236, 1);
+
+INSERT INTO sys_role_permission (id, role_code, perm_code) VALUES
+(9423, 'PLATFORM_ADMIN', 'clinic:triage:view'),
+(9424, 'PLATFORM_ADMIN', 'clinic:triage:manage'),
+(9425, 'TENANT_ADMIN',   'clinic:triage:view'),
+(9426, 'TENANT_ADMIN',   'clinic:triage:manage'),
+(9427, 'STAFF',          'clinic:triage:view'),
+(9428, 'STAFF',          'clinic:triage:manage');
+
+-- ==================== v44 会员等级 ====================
+INSERT INTO sys_permission (id, code, name, type, parent_code, path, icon, sort, status) VALUES
+(9492, 'clinic:member:view',   '会员等级',     'MENU',   NULL, 'members', 'crown', 87, 1),
+(9493, 'clinic:member:manage', '会员规则维护', 'ACTION', NULL, NULL, NULL, 237, 1);
+
+INSERT INTO sys_role_permission (id, role_code, perm_code) VALUES
+(9429, 'PLATFORM_ADMIN', 'clinic:member:view'),
+(9430, 'PLATFORM_ADMIN', 'clinic:member:manage'),
+(9431, 'TENANT_ADMIN',   'clinic:member:view'),
+(9432, 'TENANT_ADMIN',   'clinic:member:manage'),
+(9433, 'STAFF',          'clinic:member:view');
+
+-- ==================== v46 影像 AI ====================
+INSERT INTO sys_permission (id, code, name, type, parent_code, path, icon, sort, status) VALUES
+(9494, 'clinic:imaging:ai:export', '影像 AI 训练集导出', 'ACTION', NULL, NULL, NULL, 238, 1);
+
+INSERT INTO sys_role_permission (id, role_code, perm_code) VALUES
+(9434, 'PLATFORM_ADMIN', 'clinic:imaging:ai:export'),
+(9435, 'TENANT_ADMIN',   'clinic:imaging:ai:export');

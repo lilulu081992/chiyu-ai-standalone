@@ -1,9 +1,14 @@
 package com.chiyu.clinic;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.chiyu.auth.AuthContext;
+import com.chiyu.auth.AuthUser;
+import com.chiyu.auth.RoleCode;
 import com.chiyu.common.BizException;
+import com.chiyu.common.Texts;
 import com.chiyu.common.tenant.TenantContext;
 import com.chiyu.domain.Appointment;
+import com.chiyu.domain.AppointmentLog;
 import com.chiyu.domain.Bill;
 import com.chiyu.domain.ClinicPatient;
 import com.chiyu.domain.ClinicVisit;
@@ -11,6 +16,7 @@ import com.chiyu.domain.Doctor;
 import com.chiyu.domain.MedicalRecord;
 import com.chiyu.domain.Payment;
 import com.chiyu.dto.ClinicCommands.VisitCommand;
+import com.chiyu.repository.AppointmentLogMapper;
 import com.chiyu.repository.AppointmentMapper;
 import com.chiyu.repository.BillMapper;
 import com.chiyu.repository.ClinicPatientMapper;
@@ -46,6 +52,8 @@ public class WorkbenchService {
     private final PaymentMapper paymentMapper;
     private final AppointmentMapper appointmentMapper;
     private final DoctorMapper doctorMapper;
+    private final TriageService triageService;
+    private final AppointmentLogMapper appointmentLogMapper;
 
     public WorkbenchService(ClinicVisitMapper visitMapper,
                             ClinicPatientMapper patientMapper,
@@ -53,7 +61,9 @@ public class WorkbenchService {
                             BillMapper billMapper,
                             PaymentMapper paymentMapper,
                             AppointmentMapper appointmentMapper,
-                            DoctorMapper doctorMapper) {
+                            DoctorMapper doctorMapper,
+                            TriageService triageService,
+                            AppointmentLogMapper appointmentLogMapper) {
         this.visitMapper = visitMapper;
         this.patientMapper = patientMapper;
         this.recordMapper = recordMapper;
@@ -61,6 +71,8 @@ public class WorkbenchService {
         this.paymentMapper = paymentMapper;
         this.appointmentMapper = appointmentMapper;
         this.doctorMapper = doctorMapper;
+        this.triageService = triageService;
+        this.appointmentLogMapper = appointmentLogMapper;
     }
 
     /** 队列项：把患者姓名带出来，前端不必再逐个查档案。 */
@@ -79,19 +91,22 @@ public class WorkbenchService {
         LocalDate date = LocalDate.now();
         List<ClinicVisit> visits = visitMapper.selectList(new LambdaQueryWrapper<ClinicVisit>()
                 .eq(ClinicVisit::getVisitDate, date)
+                // R7-P2-12：已撤销/回退的到诊不再进入队列与 KPI，否则「今日到诊 1」却看不到人
+                .ne(ClinicVisit::getStatus, "CANCELLED")
                 .orderByAsc(ClinicVisit::getCheckInAt).orderByAsc(ClinicVisit::getId));
         List<QueueItem> queue = new ArrayList<>();
-        int waiting = 0, treating = 0, done = 0;
+        int waiting = 0, called = 0, treating = 0, done = 0;
         for (ClinicVisit v : visits) {
             ClinicPatient p = patientMapper.selectById(v.getClinicPatientId());
             queue.add(new QueueItem(v,
-                    p == null ? "（档案已删除）" : p.getName(),
+                    Texts.patientDisplay(p),
                     p == null ? null : p.getChartNo()));
             switch (v.getStatus() == null ? "" : v.getStatus()) {
                 case "WAITING" -> waiting++;
+                case "CALLED" -> called++;
                 case "IN_TREATMENT" -> treating++;
                 case "DONE" -> done++;
-                default -> { /* CANCELLED 不计入 KPI */ }
+                default -> { /* CANCELLED / SKIPPED 不计入 KPI */ }
             }
         }
         List<AppointmentItem> appointments = todayAppointments(date, visits);
@@ -100,6 +115,7 @@ public class WorkbenchService {
         kpi.put("date", date.toString());
         kpi.put("visits", visits.size());
         kpi.put("waiting", waiting);
+        kpi.put("called", called);
         kpi.put("treating", treating);
         kpi.put("done", done);
         kpi.put("todayAppointments", appointments.size());
@@ -152,7 +168,8 @@ public class WorkbenchService {
             String doctorName = doctorName(a.getDoctorId());
             boolean hasVisit = arrived.containsKey(a.getId());
             out.add(new AppointmentItem(a,
-                    p == null ? (a.getPatientName() == null ? "（未关联档案）" : a.getPatientName()) : p.getName(),
+                    p == null ? (a.getPatientName() == null ? "（未关联档案）" : a.getPatientName())
+                            : Texts.patientDisplay(p),
                     p == null ? null : p.getChartNo(),
                     p == null ? null : p.getId(),
                     doctorName,
@@ -266,32 +283,119 @@ public class WorkbenchService {
         v.setCreatedAt(v.getCheckInAt());
         v.setUpdatedAt(v.getCheckInAt());
         visitMapper.insert(v);
+        // 到诊即入分诊队列：号票由 TriageService 统一分配，与预约号票共用一套序列
+        TriageService.TriageItem queued = triageService.enqueue(v.getId());
+        v.setQueueNo(queued.queueNo());
+        v.setPriority(queued.priority());
+        v.setSkipCount(queued.skipCount());
         return v;
     }
 
-    /** 状态机：WAITING→IN_TREATMENT→DONE，任意活跃态可 CANCELLED，终态不可回退。 */
+    /**
+     * 撤销到诊（R6-P0-1）：签到后误操作/取消就诊的更正路径。
+     * <p>
+     * 仅管理员可操作、原因必填，事务内原子回滚：
+     * <ul>
+     *   <li>就诊记录置 CANCELLED，释放号票（queue_no/called_at/called_by/start_at/end_at 清空），
+     *       分诊台的「当前叫号」随之为空；</li>
+     *   <li>关联预约从 ARRIVED 回退到 CONFIRMED（清空预约号票），预约日志写 UNDO_ARRIVAL 留痕；</li>
+     *   <li>已开始接诊（IN_TREATMENT）或已完成（DONE）的记录不允许直接撤销，避免病历/收费失联。</li>
+     * </ul>
+     */
     @Transactional
-    public ClinicVisit changeStatus(Long id, String target) {
-        ClinicVisit v = mustExist(id);
-        String current = v.getStatus();
-        boolean allowed = switch (current == null ? "" : current) {
-            case "WAITING" -> "IN_TREATMENT".equals(target) || "CANCELLED".equals(target);
-            case "IN_TREATMENT" -> "DONE".equals(target) || "CANCELLED".equals(target);
-            default -> false;
-        };
-        if (!allowed) {
-            throw new BizException(400, "不允许从 " + current + " 变更为 " + target);
+    public java.util.Map<String, Object> undoCheckIn(Long visitId, String reason) {
+        requireAdmin();
+        String why = Texts.requireText(reason, "撤销原因", 200);
+        ClinicVisit v = mustExist(visitId);
+        String status = v.getStatus() == null ? "" : v.getStatus();
+        if ("CANCELLED".equals(status)) {
+            throw new BizException(400, "该就诊记录已取消，无需重复撤销");
+        }
+        if ("DONE".equals(status) || "IN_TREATMENT".equals(status)) {
+            throw new BizException(400, "已开始接诊或已完成就诊的记录不能撤销到诊");
+        }
+        Appointment appointment = v.getAppointmentId() == null ? null
+                : appointmentMapper.selectById(v.getAppointmentId());
+        if (appointment != null && !"ARRIVED".equals(appointment.getStatus())
+                && !"CONFIRMED".equals(appointment.getStatus())) {
+            throw new BizException(400, "关联预约当前状态为 " + appointment.getStatus() + "，不能撤销到诊");
         }
         LocalDateTime now = LocalDateTime.now();
-        if ("IN_TREATMENT".equals(target)) {
-            v.setStartAt(now);
-        } else if ("DONE".equals(target)) {
-            v.setEndAt(now);
-        }
-        v.setStatus(target);
+        String oldStatus = status;
+        v.setStatus("CANCELLED");
+        v.setQueueNo(null);
+        v.setCalledAt(null);
+        v.setCalledBy(null);
+        v.setStartAt(null);
+        v.setEndAt(null);
         v.setUpdatedAt(now);
-        visitMapper.updateById(v);
-        return v;
+        // updateById 默认忽略 null 字段，释放号票/叫号信息必须显式 set(null) 才能真正落库
+        visitMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ClinicVisit>()
+                .eq(ClinicVisit::getId, v.getId())
+                .set(ClinicVisit::getStatus, "CANCELLED")
+                .set(ClinicVisit::getQueueNo, null)
+                .set(ClinicVisit::getCalledAt, null)
+                .set(ClinicVisit::getCalledBy, null)
+                .set(ClinicVisit::getStartAt, null)
+                .set(ClinicVisit::getEndAt, null)
+                .set(ClinicVisit::getUpdatedAt, now));
+
+        if (appointment != null && "ARRIVED".equals(appointment.getStatus())) {
+            appointment.setStatus("CONFIRMED");
+            appointment.setQueueNo(null);
+            appointment.setUpdatedAt(now);
+            appointmentMapper.update(null,
+                    new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Appointment>()
+                            .eq(Appointment::getId, appointment.getId())
+                            .set(Appointment::getStatus, "CONFIRMED")
+                            .set(Appointment::getQueueNo, null)
+                            .set(Appointment::getUpdatedAt, now));
+            AppointmentLog entry = new AppointmentLog();
+            entry.setTenantId(appointment.getTenantId() == null ? TenantContext.require() : appointment.getTenantId());
+            entry.setAppointmentId(appointment.getId());
+            entry.setAction("UNDO_ARRIVAL");
+            entry.setFromDate(appointment.getAppointDate());
+            entry.setFromTime(appointment.getAppointTime());
+            entry.setToDate(appointment.getAppointDate());
+            entry.setToTime(appointment.getAppointTime());
+            entry.setReason(why);
+            entry.setOperator(CurrentOperatorHolder.current());
+            entry.setCreatedAt(now);
+            appointmentLogMapper.insert(entry);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("visitId", v.getId());
+        result.put("previousStatus", oldStatus);
+        result.put("status", v.getStatus());
+        result.put("appointmentId", appointment == null ? null : appointment.getId());
+        result.put("appointmentStatus", appointment == null ? null : appointment.getStatus());
+        result.put("reason", why);
+        result.put("undoneAt", now);
+        return result;
+    }
+
+    private void requireAdmin() {
+        Long tenantId = TenantContext.require();
+        AuthUser user = AuthContext.get();
+        String role = user == null ? null : user.roleIn(tenantId);
+        if (!RoleCode.PLATFORM_ADMIN.equals(role) && !RoleCode.TENANT_ADMIN.equals(role)) {
+            throw new BizException(403, "仅门店管理员可以撤销到诊");
+        }
+    }
+
+    /** 操作人留痕：优先当前登录用户，定时/系统任务回落 system */
+    private static final class CurrentOperatorHolder {
+        static String current() {
+            return com.chiyu.common.Operators.currentOperator();
+        }
+    }
+
+    /** 状态机统一由 TriageService 收口：WAITING→CALLED→IN_TREATMENT→DONE，CALLED 可过号重呼。 */
+    @Transactional
+    public ClinicVisit changeStatus(Long id, String target) {
+        triageService.changeStatus(id, target);
+        return mustExist(id);
     }
 
     private BigDecimal todayIncome(LocalDate date) {

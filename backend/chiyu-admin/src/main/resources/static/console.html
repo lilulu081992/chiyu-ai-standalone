@@ -6,7 +6,7 @@
 <title>齿语 AI · 运营后台</title>
 <link rel="icon" href="assets/img/logo.png" type="image/png">
 <link rel="stylesheet" href="assets/css/main.css?v=5.0">
-<link rel="stylesheet" href="assets/css/console.css?v=8.4">
+<link rel="stylesheet" href="assets/css/console.css?v=9.0">
 <script>
   /* 刷新时先用本地令牌做一次同步预判：有令牌就先压住登录页，
      等 /auth/me 回来再决定进后台还是回登录页，避免"登录页一闪而过" */
@@ -92,6 +92,14 @@
             <button type="button" class="btn btn-primary" id="fpBtn1" onclick="fpStart()">获取验证码</button>
           </div>
         </div>
+        <!-- P1-20：短信通道未开通时直接展示替代方案，不让用户走进走不通的三步流程 -->
+        <div class="fp-body" id="fpUnavailable" style="display:none">
+          <p class="fp-tip">当前环境的短信验证码通道尚未开通，无法通过自助流程重置密码。</p>
+          <p class="fp-tip">请联系平台管理员为你重置密码，或在正式环境开通短信通道后再使用此入口。</p>
+          <div class="fp-actions">
+            <button type="button" class="btn btn-primary" onclick="closeForgot()">知道了</button>
+          </div>
+        </div>
 
         <div class="fp-body" id="fpStep2" style="display:none">
           <p class="fp-tip">如果账号已绑定手机号，验证码已发出，<b>5 分钟内有效</b>。</p>
@@ -127,7 +135,8 @@
       </div>
     </div>
 
-    <div class="login-foot">
+    <!-- 正式环境不展示演示账号；仅本机开发或显式 ?demo=1 时由脚本放开。 -->
+    <div class="login-foot" id="demoAccounts" style="display:none">
       演示账号：<code>admin / Admin@123</code>（平台，可开通商户）<br>
       <code>13900001111 / Store@123</code>（商户，管两家门店）
     </div>
@@ -193,6 +202,12 @@
             </svg>
             患者档案
           </div>
+          <div class="nav-item" data-page="members" data-perm="clinic:member:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 18h18l-2-9-4 3-3-6-3 6-4-3z"/><circle cx="12" cy="21" r="1"/>
+            </svg>
+            会员等级
+          </div>
           <div class="nav-item" data-page="schedule" data-perm="ops:schedule:view">
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 13h3M8 17h7"/>
@@ -211,6 +226,13 @@
           </svg>
         </button>
         <div class="nav-group-body">
+          <div class="nav-item" data-page="triage" data-perm="clinic:triage:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/>
+              <path d="M13.7 21a2 2 0 0 1-3.4 0"/>
+            </svg>
+            分诊叫号
+          </div>
           <div class="nav-item" data-page="records" data-perm="clinic:record:view">
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>
@@ -247,6 +269,13 @@
               <path d="M10 9h4M10 13h4M10 17h2"/>
             </svg>
             治疗计划
+          </div>
+          <div class="nav-item" data-page="treatments" data-perm="clinic:treatment:view">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 4h6a2 2 0 0 1 2 2v3H7V6a2 2 0 0 1 2-2z"/>
+              <rect x="4" y="9" width="16" height="11" rx="2"/><path d="M9 14h6M9 17h4"/>
+            </svg>
+            处置单
           </div>
         </div>
       </div>
@@ -495,6 +524,12 @@
               onclick="toggleNav(false);openPasswordModal()">修改密码</button>
       <button class="link-btn nav-only-mobile" type="button"
               onclick="toggleNav(false);logout()">退出登录</button>
+      <div class="ux-side-meta">
+        <button class="link-btn" type="button" onclick="uxOpenHelp()">帮助与口径</button>
+        <span>·</span>
+        <button class="link-btn" type="button" onclick="uxOpenChangelog()">更新日志</button>
+        <span class="ux-ver">v50</span>
+      </div>
     </div>
   </aside>
   <div class="nav-backdrop" id="navBackdrop" onclick="toggleNav(false)"></div>
@@ -510,6 +545,17 @@
         <select class="store-select" id="storeSelect" onchange="switchStore()"></select>
       </div>
       <div class="topbar-right">
+        <button class="icon-btn ux-topsearch" id="uxSearchBtn" type="button" onclick="uxOpenSearch()" title="全局搜索（Ctrl+K）" aria-label="全局搜索">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <span class="ux-topsearch-text">搜索</span><kbd class="ux-kbd">Ctrl K</kbd>
+        </button>
+        <button class="icon-btn ux-bell" id="uxTodoBtn" type="button" onclick="uxToggleTodoPanel()" title="今日待办与提醒" aria-label="今日待办与提醒">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 10-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>
+          <span class="ux-dot" id="uxTodoBadge" hidden>0</span>
+        </button>
+        <button class="icon-btn" id="uxPrefsBtn" type="button" onclick="uxOpenPrefs()" title="显示与个性化设置" aria-label="显示与个性化设置">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1 1.55V21a2 2 0 01-4 0v-.09a1.7 1.7 0 00-1.1-1.55 1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.7 1.7 0 004.6 15a1.7 1.7 0 00-1.55-1H3a2 2 0 010-4h.09A1.7 1.7 0 004.6 9a1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 012.83-2.83l.06.06A1.7 1.7 0 009 4.6h.01A1.7 1.7 0 0010 3.05V3a2 2 0 014 0v.09a1.7 1.7 0 001 1.55 1.7 1.7 0 001.87-.34l.06-.06a2 2 0 012.83 2.83l-.06.06A1.7 1.7 0 0019.4 9v.01a1.7 1.7 0 001.55 1H21a2 2 0 010 4h-.09a1.7 1.7 0 00-1.51 1z"/></svg>
+        </button>
         <button class="link-btn" id="aiAssistantBtn" data-perm="assistant:view" onclick="openAssistant()" title="AI 报表助理">AI 助理</button>
         <button class="link-btn" onclick="openPasswordModal()">修改密码</button>
         <div class="user-chip" onclick="logout()" title="点击退出登录">
@@ -523,7 +569,8 @@
     </header>
 
     <div class="content">
-      <div id="bannerSlot"></div>
+      <nav class="ux-crumb" id="uxCrumb" aria-label="面包屑"></nav>
+      <div id="bannerSlot" aria-live="polite"></div>
 
       <!-- 商户管理 -->
       <section class="page" id="page-tutorial">
@@ -537,8 +584,6 @@
 
         <div class="tut-tabs" id="tutTabs">
           <button class="tut-tab active" data-tab="guide" onclick="switchTutTab('guide')">上手引导</button>
-          <button class="tut-tab" data-tab="video" onclick="switchTutTab('video')">视频教程<span class="soon">预留</span></button>
-          <button class="tut-tab" data-tab="docs" onclick="switchTutTab('docs')">文档资料<span class="soon">预留</span></button>
         </div>
 
         <div id="tutPaneGuide">
@@ -867,11 +912,14 @@
         </div>
 
         <!-- ① 本月运营：当月到店、复诊、预约与收费（老板每天最先看的四个数） -->
+        <div class="card ux-todo-card" id="uxTodoCard" style="margin-bottom:18px"></div>
+
         <div class="card" style="margin-bottom:18px">
           <div class="card-head">
             <h3>本月运营<span class="month-chip" id="monthLabel"></span></h3>
             <span class="more" id="monthMore"></span>
           </div>
+          <div class="ux-metric-meta" id="monthMeta"></div>
           <div class="usage-grid" id="monthGrid" style="margin-bottom:0"></div>
           <div class="month-extra" id="monthExtra"></div>
         </div>
@@ -1109,6 +1157,7 @@
             <button class="btn btn-primary" data-perm="clinic:patient:manage" onclick="openCheckIn()">登记到诊</button>
           </div>
         </div>
+        <div class="card ux-todo-card" id="uxWbTodoCard" style="margin-bottom:16px"></div>
         <div class="usage-grid" id="wbKpi" style="margin-bottom:16px"></div>
 
         <!-- v41 候诊叫号屏：当前叫号大字展示，前台叫号后 15 秒内同步 -->
@@ -1188,6 +1237,7 @@
           </div>
           <div style="display:flex;gap:8px">
             <button class="btn btn-ghost" onclick="loadImaging(true)">刷新</button>
+            <button class="btn btn-ghost" data-perm="imaging:manage" onclick="openImagingAiModels()">AI 模型</button>
             <button class="btn btn-primary" data-perm="imaging:manage" onclick="openImagingUploadModal()">上传影像</button>
           </div>
         </div>
@@ -1704,6 +1754,7 @@
           </label>
           <button class="btn btn-ghost" onclick="loadPatients(true)">搜索</button>
           <button type="button" class="reset-link" onclick="resetPatientFilters()">重置</button>
+          <span class="ux-table-count" id="ptCount" aria-live="polite"></span>
         </div>
         <div class="card">
           <div class="tbl-wrap">
@@ -1787,11 +1838,105 @@
         </div>
       </section>
 
+      <section class="page" id="page-members">
+        <div class="page-header">
+          <div>
+            <h1>会员等级</h1>
+            <p class="subtitle">按累计实收（收款 - 退款）自动升级，只升不降；折扣在开单时固化，改规则不影响历史单</p>
+          </div>
+          <button class="btn btn-primary" data-perm="clinic:member:manage"
+            onclick="openMemberRuleModal()">新增等级</button>
+        </div>
+        <div class="card">
+          <div class="section-title">等级规则</div>
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>等级</th><th>编码</th><th class="num">累计实收门槛</th>
+                <th class="num">折扣</th><th class="num">积分倍率</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="memberRulesBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="section-title">患者会员查询</div>
+          <div class="toolbar">
+            <select id="memberPatient" class="store-select"><option value="">选择患者</option></select>
+            <input id="memberAmount" type="number" min="0" step="0.01" placeholder="消费金额（可选）"
+              style="max-width:180px;padding:8px 10px;border:1px solid var(--border);border-radius:8px">
+            <button class="btn btn-ghost" onclick="memberLookup()">查询</button>
+          </div>
+          <div id="memberResult" class="field-hint">选择患者后查询，可看到等级、累计实收与建议折扣</div>
+        </div>
+      </section>
+
+      <section class="page" id="page-triage">
+        <div class="page-header">
+          <div>
+            <h1>分诊叫号</h1>
+            <p class="subtitle">到诊即入队：同一诊室同时只叫一位，重复点「叫下一位」不会跳号，过号可以重呼</p>
+          </div>
+          <button class="btn btn-primary" data-perm="clinic:triage:manage"
+            onclick="triageCallNext()">叫下一位</button>
+        </div>
+        <div class="card" id="triageNow">
+          <div class="empty">加载中…</div>
+        </div>
+        <div class="toolbar">
+          <button class="btn btn-ghost" onclick="loadTriage(true)">刷新队列</button>
+          <span class="field-hint" id="triageHint"></span>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>号</th><th>患者</th><th>医生</th><th>诊室</th><th>优先级</th>
+                <th>状态</th><th>到诊</th><th>被叫</th><th>操作</th></tr></thead>
+              <tbody id="triageBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-treatments">
+        <div class="page-header">
+          <div>
+            <h1>处置单</h1>
+            <p class="subtitle">这次就诊做了什么、该收多少钱：明细按牙位记录，技术费与材料费分列，完成即可转收费单</p>
+          </div>
+          <button class="btn btn-primary" data-perm="clinic:treatment:manage"
+            onclick="openTreatmentOrderModal()">新建处置单</button>
+        </div>
+        <div class="toolbar">
+          <select id="treatPatient" class="store-select" onchange="loadTreatmentOrders(true)">
+            <option value="">全部患者</option>
+          </select>
+          <select id="treatStatus" class="store-select" onchange="loadTreatmentOrders(true)">
+            <option value="">全部状态</option>
+            <option value="DRAFT">草稿</option>
+            <option value="CONFIRMED">已确认</option>
+            <option value="IN_PROGRESS">处置中</option>
+            <option value="COMPLETED">已完成</option>
+            <option value="CHARGED">已收费</option>
+            <option value="VOID">已作废</option>
+          </select>
+          <button class="btn btn-ghost" onclick="loadTreatmentOrders(true)">刷新</button>
+        </div>
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="compact">
+              <thead><tr><th>单号</th><th>患者</th><th>处置摘要</th><th class="num">合计</th>
+                <th class="num">技术费</th><th class="num">材料费</th><th class="num">应收</th>
+                <th>状态</th><th>操作</th></tr></thead>
+              <tbody id="treatBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <section class="page" id="page-bills">
         <div class="page-header">
           <div>
             <h1>收费管理</h1>
-            <p class="subtitle">金额以收退款流水为唯一口径；收款不超应收，退款不超净已收</p>
+            <p class="subtitle">金额以收退款流水为唯一口径；收款不超应收，退款不超净已收。开单入口：日常接诊请用「处置单」转收费单（自动带出患者与技耗分离项目）；病历内可一键由处置明细生成；手工开单用于无病历的零散收费；治疗计划分期核销用于疗程付款。预交款请从患者详情进入「预交充值」，之后可在账单上用「余额支付」抵扣。</p>
           </div>
           <button class="btn btn-primary" data-perm="clinic:bill:manage" onclick="openBillModal()">手工开单</button>
         </div>
@@ -1824,7 +1969,7 @@
         <div class="page-header">
           <div>
             <h1>预约排班</h1>
-            <p class="subtitle">管理门店所有患者的预约日程；改约不覆盖原单，全程留痕</p>
+            <p class="subtitle">管理门店所有患者的预约日程；改约不覆盖原单，全程留痕。<span id="schedGuide" class="field-hint"></span>
           </div>
           <div style="display:flex;gap:8px">
             <button class="btn btn-ghost" onclick="loadSchedule(true)">刷新</button>
@@ -1925,7 +2070,7 @@
           <div class="card" style="margin-top:16px">
             <div class="card-title">排班列表 <span class="subtitle">按日期与医生查看已新增班次；模板生成的班次标注来源</span></div>
             <div class="tbl-wrap">
-              <table class="compact"><thead><tr><th>日期</th><th>医生</th><th>出诊时段</th><th>号长</th><th>椅位</th><th>来源</th><th>状态</th></tr></thead>
+              <table class="compact"><thead><tr><th>日期</th><th>医生</th><th>出诊时段</th><th>号长</th><th>椅位</th><th>来源</th><th>状态</th><th>操作</th></tr></thead>
                 <tbody id="shiftListBody"></tbody></table>
             </div>
           </div>
@@ -1937,6 +2082,7 @@
           <div>
             <h1>回访随访</h1>
             <p class="subtitle">按治疗项目自动生成回访任务；AI_CALL 通道即 AI 外呼队列</p>
+            <p class="subtitle" id="followupSub" style="margin-top:4px"></p>
           </div>
           <div style="display:flex;gap:8px">
             <button class="btn btn-ghost" onclick="loadFollowups(true)">刷新</button>
@@ -1979,13 +2125,17 @@
             <h1>对账报表</h1>
             <p class="subtitle">净收入 = 收款 − 退款；欠费 = 应收 − 净已收，口径与收费页一致</p>
           </div>
-          <button class="btn btn-ghost" onclick="loadFinance(true)">刷新</button>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" onclick="uxExportFinance()">导出 CSV</button>
+            <button class="btn btn-ghost" onclick="loadFinance(true)">刷新</button>
+          </div>
         </div>
         <div class="toolbar">
-          <input type="date" id="finFrom" class="store-select" onchange="loadFinance(true)">
+          <input type="date" id="finFrom" class="store-select" onchange="loadFinance(true)" aria-label="开始日期">
           <span style="font-size:13px;color:var(--text-sub)">至</span>
-          <input type="date" id="finTo" class="store-select" onchange="loadFinance(true)">
+          <input type="date" id="finTo" class="store-select" onchange="loadFinance(true)" aria-label="结束日期">
         </div>
+        <div class="ux-metric-meta" id="financeMeta"></div>
         <div class="usage-grid" id="financeKpi" style="margin-bottom:16px"></div>
         <div class="card">
           <div class="card-title">当日日结</div>
@@ -2043,7 +2193,7 @@
 
 <!-- ==================== 弹窗 ==================== -->
 <div class="modal-mask" id="modalMask" onclick="if(event.target===this)closeModal()">
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">
     <div class="modal-head">
       <h3 id="modalTitle">—</h3>
       <button class="close" onclick="closeModal()">&times;</button>
@@ -2055,7 +2205,7 @@
 
 <!-- ==================== AI 报表助理抽屉（v23） ==================== -->
 <div class="ai-mask" id="aiMask" onclick="if(event.target===this)closeAssistant()">
-  <aside class="ai-drawer" id="aiDrawer">
+  <aside class="ai-drawer" id="aiDrawer" role="dialog" aria-modal="true" aria-label="AI 报表助理">
     <div class="ai-head">
       <div>
         <h3>AI 报表助理</h3>
@@ -2090,6 +2240,32 @@
   </aside>
 </div>
 
-<script src="assets/js/console.js?v=9.16"></script>
+<!-- 全局搜索（Ctrl/Cmd+K） -->
+<div class="ux-search-overlay" id="uxSearchOverlay" role="dialog" aria-modal="true" aria-label="全局搜索" onclick="if(event.target===this)uxCloseSearch()">
+  <div class="ux-search-box">
+    <div class="ux-search-head">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="uxSearchInput" placeholder="搜索页面、按钮、字段或指标口径，例如「预约」「导出」「客单价」" autocomplete="off" aria-label="搜索功能">
+      <kbd class="ux-kbd">Esc</kbd>
+    </div>
+    <div class="ux-search-results" id="uxSearchResults" role="listbox"></div>
+    <div class="ux-search-foot"><span>↑↓ 选择</span><span>Enter 打开</span><span>支持页面 / 按钮 / 字段 / 口径</span></div>
+  </div>
+</div>
+
+<!-- 今日待办面板 -->
+<div class="ux-pop-mask" id="uxTodoMask" onclick="if(event.target===this)uxCloseTodoPanel()"></div>
+<aside class="ux-todo-pop" id="uxTodoPanel" aria-label="今日待办与提醒" aria-hidden="true">
+  <div class="ux-pop-head">
+    <b>今日待办与提醒</b>
+    <button class="close" type="button" onclick="uxCloseTodoPanel()" aria-label="关闭待办">&times;</button>
+  </div>
+  <div class="ux-todo-body" id="uxTodoBody"></div>
+</aside>
+
+<!-- 撤销 / 提示 toast -->
+<div class="ux-toast-wrap" id="uxToastWrap" aria-live="polite" aria-atomic="false"></div>
+
+<script src="assets/js/console.js?v=10.0"></script>
 </body>
 </html>

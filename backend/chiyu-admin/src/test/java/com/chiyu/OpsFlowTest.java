@@ -14,7 +14,6 @@ import com.chiyu.domain.ClinicVisit;
 import com.chiyu.domain.FollowUpRule;
 import com.chiyu.domain.FollowUpTask;
 import com.chiyu.domain.InventoryBatch;
-import com.chiyu.domain.MedicalRecord;
 import com.chiyu.dto.ClinicCommands.BillCommand;
 import com.chiyu.dto.ClinicCommands.BillItemCommand;
 import com.chiyu.dto.ClinicCommands.PatientCommand;
@@ -93,7 +92,7 @@ class OpsFlowTest {
 
     private ClinicPatient patient(String name, String phone) {
         return patientService.create(new PatientCommand(null, name, phone, "女",
-                LocalDate.of(1990, 1, 1), "110101199001011234", "朝阳区测试路 1 号",
+                LocalDate.of(1990, 1, 1), "110101199003072316", "朝阳区测试路 1 号",
                 "青霉素过敏", null, null, "朋友介绍", null, "成人", "v7 测试", null));
     }
 
@@ -145,8 +144,11 @@ class OpsFlowTest {
         assertThat(next.getAppointTime()).isEqualTo("10:00");
         // 项目名称是快照，改约后新单必须继承，否则列表项目列会变空
         assertThat(next.getServiceName()).isEqualTo("种植");
-        assertThat(scheduleService.list(null, null, null, 3001L))
+        assertThat(scheduleService.list(null, null, "ALL", 3001L))
                 .extracting(Appointment::getId).contains(original.getId(), next.getId());
+        // 默认列表排除已取消/已改约的历史单
+        assertThat(scheduleService.list(null, null, null, 3001L))
+                .extracting(Appointment::getId).contains(next.getId()).doesNotContain(original.getId());
         List<AppointmentLog> logs = scheduleService.logs(original.getId());
         assertThat(logs).extracting(AppointmentLog::getAction).contains("CREATE", "RESCHEDULE");
 

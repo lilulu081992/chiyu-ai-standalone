@@ -10,6 +10,8 @@ import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.io.File;
+import java.util.Arrays;
+import java.util.List;
 
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
@@ -30,21 +32,29 @@ public class WebConfig implements WebMvcConfigurer {
         // 鉴权改由 sha1 签名校验（chiyu.wx-mp.token）承担。
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/v1/auth/login", "/api/v1/auth/forgot-password/**",
+                .excludePathPatterns("/api/v1/auth/login", "/api/v1/auth/demo-login", "/api/v1/auth/forgot-password/**",
                         "/api/v1/public/**", "/api/v1/wx/**");
     }
 
     /**
-     * 演示环境放开跨域，便于本地前端直接调用。
-     * 生产环境请收敛为具体域名。
+     * R4-04：CORS 白名单化，杜绝任意 Origin 反射。
+     * 用精确 allowedOrigins（非 allowedOriginPatterns("*")）：非白名单 Origin 不返回
+     * Access-Control-Allow-Origin，合法域名才回显，令牌/租户头也只对白名单放开。
+     * 白名单可用 chiyu.cors.allowed-origins 覆盖，生产默认为正式域名。
      */
+    @Value("${chiyu.cors.allowed-origins:https://chiyuai.online,http://localhost:8080,http://localhost:5173,http://127.0.0.1:8080}")
+    private String allowedOrigins;
+
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        String[] origins = Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim).filter(s -> !s.isEmpty()).toArray(String[]::new);
         registry.addMapping("/api/**")
-                .allowedOriginPatterns("*")
+                .allowedOrigins(origins)
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-                .allowedHeaders("*")
-                // 滑动会话续签的令牌放在自定义响应头里，跨域时必须显式暴露，否则前端读不到
+                .allowedHeaders("Content-Type", "Authorization", "X-Tenant-Id",
+                        "X-Refresh-Token", "Accept", "Origin")
+                // 只在白名单场景暴露续签令牌头，不再暴露给任意来源（R4-04）
                 .exposedHeaders(JwtService.REFRESH_HEADER)
                 .maxAge(3600);
     }

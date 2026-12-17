@@ -27,7 +27,12 @@ public record StoreFinanceView(
     public record Subscription(
             String skuCode,
             String skuName,
+            /** AI 套餐月费（tenant_subscription.monthly_fee，当前订阅出账口径）；保留旧字段名向后兼容 */
             BigDecimal monthlyFee,
+            /** AI 套餐月费显式命名 */
+            BigDecimal aiPlanMonthlyFee,
+            /** 门店系统月费（tenant.monthly_fee，旧合同口径快照，不参与当前套餐出账） */
+            BigDecimal systemMonthlyFee,
             int aiMinutesIncluded,
             int aiMinutesCap,
             BigDecimal aiOveragePrice,

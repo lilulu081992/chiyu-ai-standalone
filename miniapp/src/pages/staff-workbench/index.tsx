@@ -16,7 +16,7 @@ import type {
   StaffStore,
   StaffWorkbench
 } from '../../types/patient'
-import { isoDate, statusText } from '../../utils/format'
+import { isoDate } from '../../utils/format'
 import styles from './index.module.scss'
 
 /** 后端 LocalDateTime 形如 2026-12-09T09:20:00，这里只取时分 */
@@ -29,11 +29,15 @@ function clockText(value: string): string {
   return parts.length >= 2 ? `${parts[0]}:${parts[1]}` : '--:--'
 }
 
-/** 候诊状态中文 */
+/** 候诊状态中文（与后台 /clinic/workbench 状态机一致） */
 function visitStatusText(status: string): string {
   switch (status) {
     case 'WAITING':
       return '候诊'
+    case 'CALLED':
+      return '叫号中'
+    case 'SKIPPED':
+      return '已过号'
     case 'IN_TREATMENT':
       return '接诊中'
     case 'DONE':
@@ -49,6 +53,9 @@ function visitStatusText(status: string): string {
 function queueStatusClass(status: string): string {
   if (status === 'WAITING') {
     return styles.queueStatusWaiting
+  }
+  if (status === 'CALLED' || status === 'SKIPPED') {
+    return styles.queueStatusCalled
   }
   if (status === 'IN_TREATMENT') {
     return styles.queueStatusTreating
@@ -165,14 +172,41 @@ const StaffWorkbenchPage: React.FC = () => {
   }
 
   const kpi = workbench ? workbench.kpi : null
+  // R6-P1-11：与 /clinic/workbench 的 kpi 同口径——候诊包含排队/叫号中/过号/接诊中，
+  // 不再把 CALLED 过滤掉导致「KPI 有候诊、列表却没有患者」。
   const queue: StaffQueueItem[] = (workbench ? workbench.queue : [])
-    .filter(item => item.visit.status === 'WAITING' || item.visit.status === 'IN_TREATMENT')
-    .slice(0, 5)
+    .filter(item => ['WAITING', 'CALLED', 'SKIPPED', 'IN_TREATMENT'].includes(item.visit.status))
+    .sort((a, b) => {
+      const rank: Record<string, number> = { CALLED: 0, WAITING: 1, SKIPPED: 2, IN_TREATMENT: 3 }
+      const d = (rank[a.visit.status] ?? 9) - (rank[b.visit.status] ?? 9)
+      return d !== 0 ? d : String(a.visit.checkInAt || '').localeCompare(String(b.visit.checkInAt || ''))
+    })
+    .slice(0, 8)
 
-  const upcoming = appointments
-    .filter(a => a.status === 'CONFIRMED')
-    .sort((a, b) => a.appointTime.localeCompare(b.appointTime))
-    .slice(0, 3)
+  // 今日预约 = 当天非取消的预约，按「已预约 / 已到店 / 叫号中 / 已完成」分组展示；
+  // 已到店(ARRIVED) 此前被过滤掉，导致真实接口有数据页面却说「今天暂时没有待就诊预约」。
+  const todayAppointments = appointments
+    .filter(a => a.status !== 'CANCELLED' && a.status !== 'RESCHEDULED')
+    .sort((a, b) => String(a.appointTime || '').localeCompare(String(b.appointTime || '')))
+  const visitStatusOfAppointment = (a: StaffAppointment): string => {
+    const hit = (workbench ? workbench.queue : []).find(
+      q => q.visit.appointmentId && String(q.visit.appointmentId) === String(a.id)
+    )
+    return hit ? hit.visit.status : ''
+  }
+  const appointmentGroupText = (a: StaffAppointment): string => {
+    const vs = visitStatusOfAppointment(a)
+    if (vs === 'CALLED' || vs === 'SKIPPED') {
+      return '叫号中'
+    }
+    if (vs === 'IN_TREATMENT' || a.status === 'COMPLETED' || vs === 'DONE') {
+      return '已完成'
+    }
+    if (a.status === 'ARRIVED' || vs) {
+      return '已到店'
+    }
+    return '已预约'
+  }
 
   return (
     <View className={styles.page}>
@@ -202,16 +236,20 @@ const StaffWorkbenchPage: React.FC = () => {
 
         <View className={styles.statsRow}>
           <View className={styles.statCard}>
-            <Text className={styles.statValue}>{appointments.length}</Text>
+            <Text className={styles.statValue}>{todayAppointments.length}</Text>
             <Text className={styles.statLabel}>今日预约</Text>
           </View>
           <View className={styles.statCard}>
-            <Text className={styles.statValue}>{kpi ? kpi.waiting : '—'}</Text>
-            <Text className={styles.statLabel}>候诊</Text>
+            <Text className={styles.statValue}>{kpi ? kpi.waiting + (kpi.called || 0) : '—'}</Text>
+            <Text className={styles.statLabel}>候诊/叫号</Text>
           </View>
           <View className={styles.statCard}>
             <Text className={styles.statValue}>{kpi ? kpi.treating : '—'}</Text>
             <Text className={styles.statLabel}>接诊中</Text>
+          </View>
+          <View className={styles.statCard}>
+            <Text className={styles.statValue}>{kpi ? kpi.done : '—'}</Text>
+            <Text className={styles.statLabel}>已完成</Text>
           </View>
         </View>
 
@@ -255,10 +293,10 @@ const StaffWorkbenchPage: React.FC = () => {
           {loading ? (
             <Text className={styles.emptyText}>正在加载…</Text>
           ) : null}
-          {!loading && upcoming.length === 0 ? (
-            <Text className={styles.emptyText}>今天暂时没有待就诊预约</Text>
+          {!loading && todayAppointments.length === 0 ? (
+            <Text className={styles.emptyText}>今天暂时没有预约</Text>
           ) : null}
-          {!loading && upcoming.map(item => (
+          {!loading && todayAppointments.slice(0, 20).map(item => (
             <View key={item.id} className={styles.appointmentRow}>
               <Text className={styles.appointmentTime}>{item.appointTime}</Text>
               <View className={styles.appointmentInfo}>
@@ -268,7 +306,7 @@ const StaffWorkbenchPage: React.FC = () => {
                   {item.doctorName || '医生'}{item.serviceName ? ` · ${item.serviceName}` : ''}
                 </Text>
               </View>
-              <Text className={styles.status}>{statusText(item.status)}</Text>
+              <Text className={styles.status}>{appointmentGroupText(item)}</Text>
             </View>
           ))}
         </View>
